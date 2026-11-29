@@ -25,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 class ProblemSensor(BinarySensorEntity):
     _attr_should_poll = False
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     def __init__(self, kern: DawarichKern, entry: ConfigEntry, schluessel: str) -> None:
@@ -34,7 +34,7 @@ class ProblemSensor(BinarySensorEntity):
         self._schluessel = schluessel
         self.entity_id = eid
         self._attr_unique_id = f"{entry.entry_id}_problem_{schluessel}"
-        self._attr_name = "Dawarich-Prüfung: " + name
+        self._attr_name = "Prüfung: " + name  # → „Dawarich Prüfung: GPS“ …
         self._attr_icon = icon
         self._attr_device_info = geraet(entry)
 

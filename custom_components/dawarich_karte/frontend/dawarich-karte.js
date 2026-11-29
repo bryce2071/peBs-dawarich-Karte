@@ -16,7 +16,7 @@
  *   hoehe: 380             # Kartenhöhe in Pixeln
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
  */
-const DAWARICH_KARTE_VERSION = "1.2.0";
+const DAWARICH_KARTE_VERSION = "1.2.1";
 
 const DK_STIL = `
   :host { display: block; }

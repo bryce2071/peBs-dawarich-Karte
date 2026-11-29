@@ -38,7 +38,7 @@ async def test_einrichten_legt_entitaeten_mit_alten_ids_an(hass: ha_attrappe.Fak
         assert eid in hass.entitaeten, eid
     assert zustand(hass).state == "unknown"  # erste Prüfung erst 90 s nach dem Start
     assert [v for v, _ in hass.spaeter] == [90]
-    assert hass.extra_js == ["/dawarich_karte_dateien/dawarich-karte.js?v=1.2.0"]
+    assert hass.extra_js == ["/dawarich_karte_dateien/dawarich-karte.js?v=1.2.1"]
 
 
 async def test_pruefung_alles_in_ordnung(hass: ha_attrappe.FakeHass, server: DawarichServer) -> None:

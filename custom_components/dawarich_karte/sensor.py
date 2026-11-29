@@ -23,16 +23,18 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, HA_ZAEHLER, LETZTER_PUNKT, NAME, PUNKTE_HEUTE, SIGNAL_AKTUALISIERT, STATUS, VERSION
+from .const import DOMAIN, GERAET, HA_ZAEHLER, LETZTER_PUNKT, NAME, PUNKTE_HEUTE, SIGNAL_AKTUALISIERT, STATUS, VERSION
 from .kern import DawarichKern
 
 UNGENAU_M = 100
 
 
 def geraet(entry: ConfigEntry) -> DeviceInfo:
+    """Ein Gerät „Dawarich“ für alle Entitäten. Home Assistant setzt den Gerätenamen vor die Entitätsnamen, daher heißen
+    die Entitäten nur „Prüfung“, „Punkte heute“ … und erscheinen als „Dawarich Prüfung“, „Dawarich Punkte heute“ …"""
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
-        name=NAME,
+        name=GERAET,
         manufacturer=NAME,
         model="Karte und Selbstprüfung Handy → HA → Dawarich",
         entry_type=DeviceEntryType.SERVICE,
@@ -63,7 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 class _Basis(SensorEntity):
     _attr_should_poll = False
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
 
     def __init__(self, kern: DawarichKern, entry: ConfigEntry, schluessel: str, entity_id: str, name: str) -> None:
         self._kern = kern
@@ -86,7 +88,7 @@ class StatusSensor(_Basis):
     _unrecorded_attributes = frozenset({"pruefungen", "quellen_heute", "geprueft", "dawarich_url"})
 
     def __init__(self, kern: DawarichKern, entry: ConfigEntry) -> None:
-        super().__init__(kern, entry, "pruefung", STATUS, "Dawarich Prüfung")
+        super().__init__(kern, entry, "pruefung", STATUS, "Prüfung")
 
     @property
     def native_value(self) -> str | None:
@@ -107,7 +109,7 @@ class PunkteHeuteSensor(_Basis):
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
     def __init__(self, kern: DawarichKern, entry: ConfigEntry) -> None:
-        super().__init__(kern, entry, "punkte_heute", PUNKTE_HEUTE, "Dawarich Punkte heute")
+        super().__init__(kern, entry, "punkte_heute", PUNKTE_HEUTE, "Punkte heute")
 
     @property
     def native_value(self) -> int | None:
@@ -119,7 +121,7 @@ class LetzterPunktSensor(_Basis):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     def __init__(self, kern: DawarichKern, entry: ConfigEntry) -> None:
-        super().__init__(kern, entry, "letzter_punkt", LETZTER_PUNKT, "Dawarich letzter Punkt")
+        super().__init__(kern, entry, "letzter_punkt", LETZTER_PUNKT, "letzter Punkt")
 
     @property
     def native_value(self) -> datetime | None:
@@ -131,7 +133,7 @@ class HaPositionenSensor(RestoreSensor):
     auch reine Attributänderungen, also neue Koordinaten in derselben Zone)."""
 
     _attr_should_poll = False
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_icon = "mdi:cellphone-marker"
     _attr_native_unit_of_measurement = "Positionen"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
@@ -140,7 +142,7 @@ class HaPositionenSensor(RestoreSensor):
         self._kern = kern
         self.entity_id = HA_ZAEHLER
         self._attr_unique_id = f"{entry.entry_id}_ha_positionen"
-        self._attr_name = "Dawarich HA-Positionen heute"
+        self._attr_name = "HA-Positionen heute"
         self._attr_device_info = geraet(entry)
 
     async def async_added_to_hass(self) -> None:
