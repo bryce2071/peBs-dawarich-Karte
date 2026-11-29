@@ -1,0 +1,77 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dawarich-Karte und Prüfung",
+        "description": "Setzt die Dawarich-Integration voraus. Adresse und API-Schlüssel werden aus ihr gelesen und nirgends gespeichert.",
+        "data": {
+          "tracker": "Handy (Tracker)",
+          "akku": "Akkustand des Handys",
+          "sender": "Sender-Sensor der Dawarich-Integration",
+          "dawarich_eintrag": "Dawarich-Eintrag"
+        },
+        "data_description": {
+          "tracker": "Device-Tracker des Handys, dessen Positionen die Dawarich-Integration an Dawarich schickt.",
+          "akku": "Optional: zeigt, ob das Handy online ist, wenn es keine Position schickt.",
+          "sender": "Ergebnis der letzten Übertragung (success/error), meist sensor.dawarich_tracker.",
+          "dawarich_eintrag": "Welcher Eintrag der Dawarich-Integration (Adresse und API-Schlüssel)."
+        }
+      }
+    },
+    "error": {
+      "keine_dawarich": "Bitte zuerst die Dawarich-Integration einrichten.",
+      "pyscript_aktiv": "Die Pyscript-Fassung (pyscript/dawarich.py) läuft noch – bitte zuerst entfernen und Home Assistant neu starten."
+    },
+    "abort": {
+      "single_instance_allowed": "Schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dawarich-Karte und Prüfung",
+        "description": "Setzt die Dawarich-Integration voraus. Adresse und API-Schlüssel werden aus ihr gelesen und nirgends gespeichert.",
+        "data": {
+          "tracker": "Handy (Tracker)",
+          "akku": "Akkustand des Handys",
+          "sender": "Sender-Sensor der Dawarich-Integration",
+          "dawarich_eintrag": "Dawarich-Eintrag"
+        },
+        "data_description": {
+          "tracker": "Device-Tracker des Handys, dessen Positionen die Dawarich-Integration an Dawarich schickt.",
+          "akku": "Optional: zeigt, ob das Handy online ist, wenn es keine Position schickt.",
+          "sender": "Ergebnis der letzten Übertragung (success/error), meist sensor.dawarich_tracker.",
+          "dawarich_eintrag": "Welcher Eintrag der Dawarich-Integration (Adresse und API-Schlüssel)."
+        }
+      }
+    }
+  },
+  "services": {
+    "punkte": {
+      "name": "Punkte abrufen",
+      "description": "Liefert die Punkte aus Dawarich für einen Tag (ohne Datum: heute) oder die letzten 24 Stunden (für die Dawarich-Karte).",
+      "fields": {
+        "zeitraum": {
+          "name": "Zeitraum",
+          "description": "tag (ein Kalendertag) oder 24h (die letzten 24 Stunden)."
+        },
+        "datum": {
+          "name": "Datum",
+          "description": "Tag im Format JJJJ-MM-TT (nur bei tag; ohne Angabe heute)."
+        },
+        "rohdaten": {
+          "name": "Rohdaten",
+          "description": "Zusätzlich den ersten Punkt so liefern, wie Dawarich ihn schickt (zur Fehlersuche)."
+        },
+        "nur_zusammenfassung": {
+          "name": "Nur Zusammenfassung",
+          "description": "Nur Anzahl, Quellen und erste/letzte Uhrzeit, ohne die Punkte (zur Fehlersuche)."
+        }
+      }
+    },
+    "pruefen": {
+      "name": "Jetzt prüfen",
+      "description": "Prüft Handy → HA → Dawarich und aktualisiert die Prüf-Sensoren (läuft sonst alle 5 Minuten)."
+    }
+  }
+}

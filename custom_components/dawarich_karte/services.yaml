@@ -1,0 +1,21 @@
+punkte:
+  fields:
+    zeitraum:
+      example: tag
+      selector:
+        select:
+          options:
+            - tag
+            - 24h
+    datum:
+      example: "2026-11-27"
+      selector:
+        date:
+    rohdaten:
+      selector:
+        boolean:
+    nur_zusammenfassung:
+      selector:
+        boolean:
+
+pruefen:

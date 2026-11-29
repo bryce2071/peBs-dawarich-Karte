@@ -1,0 +1,77 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dawarich map and check",
+        "description": "Requires the Dawarich integration. Address and API key are read from it and stored nowhere.",
+        "data": {
+          "tracker": "Phone (tracker)",
+          "akku": "Phone battery level",
+          "sender": "Sender sensor of the Dawarich integration",
+          "dawarich_eintrag": "Dawarich entry"
+        },
+        "data_description": {
+          "tracker": "Device tracker of the phone whose positions the Dawarich integration sends to Dawarich.",
+          "akku": "Optional: shows whether the phone is online when it sends no position.",
+          "sender": "Result of the last upload (success/error), usually sensor.dawarich_tracker.",
+          "dawarich_eintrag": "Which entry of the Dawarich integration (address and API key)."
+        }
+      }
+    },
+    "error": {
+      "keine_dawarich": "Please set up the Dawarich integration first.",
+      "pyscript_aktiv": "The Pyscript version (pyscript/dawarich.py) is still running – please remove it first and restart Home Assistant."
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dawarich map and check",
+        "description": "Requires the Dawarich integration. Address and API key are read from it and stored nowhere.",
+        "data": {
+          "tracker": "Phone (tracker)",
+          "akku": "Phone battery level",
+          "sender": "Sender sensor of the Dawarich integration",
+          "dawarich_eintrag": "Dawarich entry"
+        },
+        "data_description": {
+          "tracker": "Device tracker of the phone whose positions the Dawarich integration sends to Dawarich.",
+          "akku": "Optional: shows whether the phone is online when it sends no position.",
+          "sender": "Result of the last upload (success/error), usually sensor.dawarich_tracker.",
+          "dawarich_eintrag": "Which entry of the Dawarich integration (address and API key)."
+        }
+      }
+    }
+  },
+  "services": {
+    "punkte": {
+      "name": "Get points",
+      "description": "Returns the points from Dawarich for one day (without date: today) or the last 24 hours (for the Dawarich card).",
+      "fields": {
+        "zeitraum": {
+          "name": "Period",
+          "description": "tag (one calendar day) or 24h (the last 24 hours)."
+        },
+        "datum": {
+          "name": "Date",
+          "description": "Day as YYYY-MM-DD (only with tag; empty = today)."
+        },
+        "rohdaten": {
+          "name": "Raw data",
+          "description": "Also return the first point as Dawarich sends it (for troubleshooting)."
+        },
+        "nur_zusammenfassung": {
+          "name": "Summary only",
+          "description": "Only count, sources and first/last time, without the points (for troubleshooting)."
+        }
+      }
+    },
+    "pruefen": {
+      "name": "Check now",
+      "description": "Checks phone → HA → Dawarich and updates the check sensors (otherwise every 5 minutes)."
+    }
+  }
+}

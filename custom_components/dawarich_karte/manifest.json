@@ -1,0 +1,15 @@
+{
+  "domain": "dawarich_karte",
+  "name": "Dawarich-Karte und Prüfung",
+  "after_dependencies": ["dawarich", "recorder"],
+  "codeowners": ["@bryce2071"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/bryce2071/peBs-dawarich-Karte",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/bryce2071/peBs-dawarich-Karte/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.2.0"
+}
