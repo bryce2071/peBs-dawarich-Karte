@@ -36,6 +36,9 @@ interface.*
 
    Optional: `entity` (anderer Tracker), `titel`, `farbe`, `ha_farbe`, `diagramm: false`, `aktualisieren` (Sekunden).
 
+   Beim Öffnen und bei jedem Wechsel des Tages zeigt die Karte den ganzen Weg (heute bzw. 24 Std. samt aktueller
+   Position). Funktioniert mit der Karte von Home Assistant ab 2026.11 (MapLibre) und mit älteren Versionen (Leaflet).
+
 ## Was geprüft wird
 
 | Prüfung | OK | Hinweis | Fehler |

@@ -5,7 +5,7 @@ from __future__ import annotations
 DOMAIN = "dawarich_karte"
 NAME = "Dawarich-Karte und Prüfung"
 GERAET = "Dawarich"  # Gerätename = Vorsilbe der Entitätsnamen („Dawarich Prüfung“, „Dawarich Punkte heute“ …)
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 
 # Die offizielle Dawarich-Integration (Adresse, API-Schlüssel, Sender-Sensor)
 DAWARICH_DOMAIN = "dawarich"

@@ -10,13 +10,20 @@
  *         pyscript.dawarich_punkte) – der API-Schlüssel bleibt in HA. Vergleich: HA-Verlauf des Trackers
  *         (history/history_during_period). Ohne „entity“ nimmt die Karte den Tracker aus der Integration.
  *
+ * Ansicht: Beim Öffnen und bei jedem Wechsel des Tages passt sich die Karte so an, dass der ganze Weg zu sehen ist
+ *         (heute bzw. 24 Std. samt aktueller Position). Danach bleibt sie, wie man sie selbst verschoben hat.
+ *
  * Beispiel:
  *   type: custom:dawarich-karte
  *   zeitraum: heute        # Startansicht: heute (Tagesansicht) oder 24h
  *   hoehe: 380             # Kartenhöhe in Pixeln
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
  */
-const DAWARICH_KARTE_VERSION = "1.2.1";
+const DAWARICH_KARTE_VERSION = "1.2.2";
+
+// So nah zoomt das Einpassen höchstens – auch an einem Tag an nur einem Ort bleibt die Umgebung zu sehen
+const DK_ZOOM_NAH = 15;
+const DK_RAND_PX = 28; // Abstand des Wegs zum Kartenrand
 
 const DK_STIL = `
   :host { display: block; }
@@ -201,12 +208,16 @@ class DawarichKarte extends HTMLElement {
       if (this._live()) this._laden();
     }, sek * 1000);
     if (this._hass && this._config && this._daten === null && !this._laedt) this._laden();
+    // Wieder eingehängt (z. B. nach Umbau des Dashboards): ha-map hat sich neu aufgebaut – Weg wieder einpassen
+    else if (this._karte && this._daten !== null && this._einpassen) this._zeichnen();
   }
 
   disconnectedCallback() {
     clearInterval(this._intervall);
     this._intervall = null;
     clearTimeout(this._nachTimer);
+    // ha-map verwirft beim Aushängen ihre Karte und passt sich danach wieder auf den Tracker ein
+    this._einpassen = true;
   }
 
   getCardSize() {
@@ -584,6 +595,14 @@ class DawarichKarte extends HTMLElement {
     this._diagramm(punkte);
   }
 
+  /**
+   * Karte so einpassen, dass der ganze Weg zu sehen ist (heute/24 Std. samt aktueller Position).
+   *
+   * Ab HA 2026.11 zeichnet ha-map mit MapLibre (Leaflet nur noch als Ersatz) und hat kein „leafletMap“ mehr,
+   * dafür eigene fitBounds/setView: Sie warten selbst, bis die Karte geladen ist und eine Größe hat, und ein
+   * vorher bestelltes Einpassen ersetzt das eigene der ha-map (auf den Tracker bzw. das Zuhause). Ältere
+   * HA-Versionen: direkt über die Leaflet-Karte.
+   */
   _karteEinpassen(punkte, mitAktuell) {
     const karte = this._karte;
     const liste = punkte.map((p) => [p[0], p[1]]);
@@ -591,10 +610,41 @@ class DawarichKarte extends HTMLElement {
     if (mitAktuell && st && typeof st.attributes.latitude === "number" && typeof st.attributes.longitude === "number") {
       liste.push([st.attributes.latitude, st.attributes.longitude]);
     }
-    if (!liste.length) return;
+    if (!karte || !liste.length) return;
+    let s = [90, 180];
+    let n = [-90, -180];
+    for (const [la, lo] of liste) {
+      s = [Math.min(s[0], la), Math.min(s[1], lo)];
+      n = [Math.max(n[0], la), Math.max(n[1], lo)];
+    }
+    const mitte = [(s[0] + n[0]) / 2, (s[1] + n[1]) / 2];
+    const nurEinOrt = dkMeter(s, n) < 150;
+
+    if (typeof karte.fitBounds === "function" && typeof karte.getView === "function") {
+      const einpassen = () => {
+        try {
+          if (nurEinOrt) karte.setView(mitte, DK_ZOOM_NAH);
+          else
+            karte.fitBounds([s, n], {
+              zoom: DK_ZOOM_NAH,
+              pad: 0.1,
+              padding: { top: DK_RAND_PX, right: DK_RAND_PX, bottom: DK_RAND_PX, left: DK_RAND_PX },
+            });
+        } catch (e) {
+          /* Karte nicht bereit – dann eben ohne Einpassen */
+        }
+      };
+      // Erst nach einer laufenden Aktualisierung der ha-map, damit ihr eigenes Einpassen nach dem Laden nicht danach kommt
+      const fertig = karte.updateComplete;
+      if (fertig && typeof fertig.then === "function") fertig.then(einpassen, einpassen);
+      else einpassen();
+      return;
+    }
+
+    // HA vor 2026.11: Leaflet-Karte der ha-map
     let versuche = 0;
     const los = () => {
-      const lm = karte && karte.leafletMap;
+      const lm = karte.leafletMap;
       if (!lm) {
         if (versuche++ < 100) setTimeout(los, 100);
         return;
@@ -602,18 +652,8 @@ class DawarichKarte extends HTMLElement {
       // kurz warten, falls ha-map nach dem Laden selbst noch einpasst
       setTimeout(() => {
         try {
-          if (liste.length === 1) {
-            lm.setView(liste[0], 15);
-            return;
-          }
-          let s = [90, 180];
-          let n = [-90, -180];
-          for (const [la, lo] of liste) {
-            s = [Math.min(s[0], la), Math.min(s[1], lo)];
-            n = [Math.max(n[0], la), Math.max(n[1], lo)];
-          }
-          if (dkMeter(s, n) < 150) lm.setView([(s[0] + n[0]) / 2, (s[1] + n[1]) / 2], 16);
-          else lm.fitBounds([s, n], { padding: [28, 28], maxZoom: 16 });
+          if (nurEinOrt) lm.setView(mitte, DK_ZOOM_NAH);
+          else lm.fitBounds([s, n], { padding: [DK_RAND_PX, DK_RAND_PX], maxZoom: DK_ZOOM_NAH });
         } catch (e) {
           /* Karte noch nicht bereit – dann eben ohne Einpassen */
         }
