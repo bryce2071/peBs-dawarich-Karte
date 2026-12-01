@@ -1,6 +1,6 @@
 {
   "domain": "dawarich_karte",
-  "name": "Dawarich-Karte und Prüfung",
+  "name": "peBs Dawarich-Karte und Prüfung",
   "after_dependencies": ["dawarich", "recorder"],
   "codeowners": ["@bryce2071"],
   "config_flow": true,
