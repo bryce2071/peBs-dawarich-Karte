@@ -52,7 +52,14 @@ Google-Zeitachse. Ist die Karte mindestens 820 Pixel breit, steht die Liste rech
   überlappenden Zonen die kleinere). Sonst gilt ein in Dawarich selbst vergebener Name, dann ein Bereich aus Dawarich,
   dann der Ort, den Dawarich gefunden hat. Darunter die Adresse, Zeit und Dauer; „jetzt hier“, solange das Handy
   noch dort ist. Unsichere Halte (Dawarich ist sich nicht sicher) stehen mit „unsicher“ da.
-- **Fahrten:** Verkehrsmittel (Auto, zu Fuß, Fahrrad, Zug …, sonst „Unterwegs“), Strecke, Dauer und Uhrzeit.
+- **Orte ohne Namen** (nach dem Import der Google-Zeitachse heißen viele nur „Unknown“, „Home“ oder „Work“): „Home“
+  und „Work“ werden zu „Zuhause“ und „Arbeit“. Für die übrigen fragt die Integration den Geocoder von Dawarich nach
+  der Umgebung (`/api/v1/places/nearby`, derselbe Dienst, mit dem Dawarich die Punkte Orten zuordnet): ein Restaurant,
+  eine Tankstelle o. Ä. höchstens 75 m entfernt, sonst die nächste Adresse – mit „Ort vermutet“ und passendem Symbol.
+  Gefundene Namen merkt sie sich 7 Tage, bis zu 8 neue Abfragen je Laden.
+- **Fahrten:** Verkehrsmittel (Auto, zu Fuß, Fahrrad, Zug …, sonst „Unterwegs“), Strecke, Dauer und Uhrzeit. Ein
+  „Fußweg“ über 10 km/h oder eine „Radfahrt“ über 35 km/h im Schnitt steht als Autofahrt da. „Fahrten“ unter 100 m
+  (Stehen mit ungenauem GPS) stehen nicht in der Liste.
 - **Keine Daten:** Lücken ab 45 Minuten ohne Ort und Fahrt.
 - Oben die Strecke und Fahrzeit des Tages und die Zahl der Besuche.
 - **Antippen** hebt den Eintrag auf der Karte hervor (der übrige Weg wird grau) und zeigt ihn; noch einmal antippen
@@ -99,7 +106,8 @@ content: >
 - `dawarich_karte.zeitachse` (Antwort mit Daten): `zeitraum`, `datum` wie oben, `rohdaten` zur Fehlersuche. Antwort:
   `eintraege` (Art `besuch` mit `titel`, `zusatz` (Adresse), `ort_art`, `zone`, `von`, `bis`, `dauer_min`, `laeuft`;
   Art `fahrt` mit `modus`, `km`, `dauer_min`; Art `luecke`) und `zusammenfassung` (`km`, `fahrzeit_min`,
-  `besuche`, `orte`, `modi`). Holt `/api/v1/timeline` und für die Adressen `/api/v1/visits` bei Dawarich.
+  `besuche`, `orte`, `modi`). Holt `/api/v1/timeline`, für die Adressen `/api/v1/visits` und für Orte ohne Namen
+  `/api/v1/places/nearby` bei Dawarich.
 - `dawarich_karte.pruefen`: Prüfung sofort.
 
 ## Umstieg von der Pyscript-Fassung

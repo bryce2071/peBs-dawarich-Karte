@@ -14,7 +14,15 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import MAX_SEITEN, PRO_SEITE, ZEITLIMIT_HEALTH_S, ZEITLIMIT_PUNKTE_S, ZEITLIMIT_ZEITACHSE_S
+from .const import (
+    MAX_SEITEN,
+    PRO_SEITE,
+    UMGEBUNG_RADIUS_KM,
+    ZEITLIMIT_HEALTH_S,
+    ZEITLIMIT_PUNKTE_S,
+    ZEITLIMIT_UMGEBUNG_S,
+    ZEITLIMIT_ZEITACHSE_S,
+)
 from .logik import Sammler
 
 
@@ -118,7 +126,13 @@ async def punkte_holen(
     return sammler.ergebnis(reihenfolge, gesamt)
 
 
-async def _json_holen(hass: HomeAssistant, zugang: dict[str, Any], pfad: str, params: dict[str, str]) -> dict[str, Any]:
+async def _json_holen(
+    hass: HomeAssistant,
+    zugang: dict[str, Any],
+    pfad: str,
+    params: dict[str, str],
+    zeitlimit: float = ZEITLIMIT_ZEITACHSE_S,
+) -> dict[str, Any]:
     """GET mit API-Schlüssel → {"daten", "status", "fehler"} (Fehler stehen im Ergebnis, nie als Ausnahme)."""
     kopf = {"Accept": "application/json", "Authorization": "Bearer " + str(zugang.get("key") or "")}
     try:
@@ -126,7 +140,7 @@ async def _json_holen(hass: HomeAssistant, zugang: dict[str, Any], pfad: str, pa
             zugang["url"] + pfad,
             params=params,
             headers=kopf,
-            timeout=aiohttp.ClientTimeout(total=ZEITLIMIT_ZEITACHSE_S),
+            timeout=aiohttp.ClientTimeout(total=zeitlimit),
         ) as antwort:
             status = antwort.status
             if status != 200:
@@ -150,3 +164,19 @@ async def zeitachse_holen(hass: HomeAssistant, zugang: dict[str, Any], von_iso: 
 async def besuche_holen(hass: HomeAssistant, zugang: dict[str, Any], von_iso: str, bis_iso: str) -> dict[str, Any]:
     """GET /api/v1/visits → Besuche, die im Zeitraum beginnen – mit Adresse des Orts (place.address)."""
     return await _json_holen(hass, zugang, "/api/v1/visits", {"start_at": von_iso, "end_at": bis_iso})
+
+
+async def umgebung_holen(hass: HomeAssistant, zugang: dict[str, Any], lat: float, lon: float) -> dict[str, Any]:
+    """GET /api/v1/places/nearby → {"places": [Orte um lat/lon, nächster zuerst]} über den Geocoder von Dawarich."""
+    return await _json_holen(
+        hass,
+        zugang,
+        "/api/v1/places/nearby",
+        {
+            "latitude": f"{lat:.6f}",
+            "longitude": f"{lon:.6f}",
+            "radius": str(UMGEBUNG_RADIUS_KM),
+            "limit": "5",
+        },
+        ZEITLIMIT_UMGEBUNG_S,
+    )
