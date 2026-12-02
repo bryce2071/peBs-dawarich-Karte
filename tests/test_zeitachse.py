@@ -387,6 +387,20 @@ async def test_umgebung_nicht_erreichbar(hass: ha_attrappe.FakeHass, server: Daw
     # nicht bei jedem Laden neu fragen
     await dienst(hass, "zeitachse")
     assert len([a for a in ha_attrappe.SITZUNG.aufrufe if a["url"].endswith("/api/v1/places/nearby")]) == 1
+    # zur Fehlersuche (rohdaten) sofort neu fragen und zeigen, was Dawarich geliefert hat
+    server.status_umgebung = 200
+    server.umgebung = {
+        logik.umgebung_schluessel(*PIZZA): [
+            {"name": "Pizzeria Roma", "latitude": PIZZA[0], "longitude": PIZZA[1], "osm_key": "amenity",
+             "osm_value": "restaurant"}
+        ]
+    }  # fmt: skip
+    roh = await dienst(hass, "zeitachse", rohdaten=True)
+    assert roh["eintraege"][0]["titel"] == "Pizzeria Roma"
+    protokoll = roh["roh"]["umgebung"]
+    assert protokoll[0]["ergebnis"] == "Pizzeria Roma" and protokoll[0]["orte"][0]["art"] == "amenity=restaurant"
+    assert protokoll[0]["orte"][0]["abstand_m"] == 0
+    assert (protokoll[1]["status"], protokoll[1]["fehler"]) == (500, "HTTP 500")
 
 
 async def test_fehler(hass: ha_attrappe.FakeHass, server: DawarichServer) -> None:

@@ -78,6 +78,7 @@ class DawarichKern:
         self._lauf = asyncio.Lock()
         # Namen für Orte ohne Namen (Umgebung über den Geocoder von Dawarich): Schlüssel → (gemerkt um, Ergebnis)
         self._umgebung: dict[tuple[float, float], tuple[float, dict[str, Any] | None]] = {}
+        self._umgebung_protokoll: list[dict[str, Any]] = []  # letzte Abfragen (für rohdaten bei der Fehlersuche)
         self._abmelden: list[Callable[[], None]] = []
         self._start_timer: Callable[[], None] | None = None
 
@@ -248,9 +249,12 @@ class DawarichKern:
         return (float(lat), float(lon)) if _zahl_ok(lat) and _zahl_ok(lon) else None
 
     async def _umgebung_holen(
-        self, zug: dict[str, Any], orte: list[tuple[float, float]]
+        self, zug: dict[str, Any], orte: list[tuple[float, float]], neu_fragen: bool = False
     ) -> dict[tuple[float, float], dict[str, Any]]:
-        """Namen für Orte ohne Namen aus der Umgebung (Geocoder von Dawarich), gemerkt für die nächsten Aufrufe."""
+        """Namen für Orte ohne Namen aus der Umgebung (Geocoder von Dawarich), gemerkt für die nächsten Aufrufe.
+
+        neu_fragen: Orte, für die zuletzt nichts gefunden wurde, sofort neu abfragen (rohdaten, Fehlersuche).
+        """
         beginn = time.monotonic()
         if len(self._umgebung) > 2000:
             self._umgebung.clear()
@@ -259,7 +263,7 @@ class DawarichKern:
         for lat, lon in orte:
             schluessel = logik.umgebung_schluessel(lat, lon)
             gemerkt = self._umgebung.get(schluessel)
-            if gemerkt is not None:
+            if gemerkt is not None and (gemerkt[1] or not neu_fragen):
                 alter = time.monotonic() - gemerkt[0]
                 if alter < (UMGEBUNG_GUELTIG_S if gemerkt[1] else UMGEBUNG_LEER_S):
                     if gemerkt[1]:
@@ -271,6 +275,10 @@ class DawarichKern:
             antwort = await api.umgebung_holen(self.hass, zug, lat, lon)
             ort = logik.ort_aus_umgebung(antwort["daten"], lat, lon) if antwort["fehler"] is None else None
             self._umgebung[schluessel] = (time.monotonic(), ort)
+            self._umgebung_protokoll = [
+                logik.umgebung_protokoll(lat, lon, antwort, ort),
+                *self._umgebung_protokoll[:19],
+            ]
             if ort:
                 ergebnis[schluessel] = ort
         return ergebnis
@@ -313,7 +321,9 @@ class DawarichKern:
                 antwort["hinweis"] = "Adressen fehlen (" + logik.fehlertext(b) + ")"
         zonen = self._zonen()
         try:
-            umgebung = await self._umgebung_holen(zug, logik.orte_ohne_namen(erg["daten"], von, bis, zonen))
+            umgebung = await self._umgebung_holen(
+                zug, logik.orte_ohne_namen(erg["daten"], von, bis, zonen), _wahr(d.get("rohdaten", False))
+            )
             antwort.update(
                 logik.zeitachse_aufbereiten(erg["daten"], besuche, von, bis, jetzt, zonen, self._position(), umgebung)
             )
@@ -323,7 +333,11 @@ class DawarichKern:
             return antwort
         antwort["ok"] = True
         if _wahr(d.get("rohdaten", False)):
-            antwort["roh"] = {"zeitachse": erg["daten"], "besuche": besuche}
+            antwort["roh"] = {
+                "zeitachse": erg["daten"],
+                "besuche": besuche,
+                "umgebung": self._umgebung_protokoll,
+            }
         return antwort
 
     # ------------------------------------------------------------ Selbstprüfung
