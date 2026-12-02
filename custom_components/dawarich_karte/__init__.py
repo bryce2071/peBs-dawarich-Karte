@@ -4,8 +4,9 @@ Selbstprüfung, ob die Positionen vom Handy über Home Assistant in Dawarich ank
 Aufbau
 - Voraussetzung: die Dawarich-Integration (dawarich-home-assistant). Sie schickt jede Position des Handys an Dawarich;
   Adresse und API-Schlüssel liest diese Integration zur Laufzeit aus deren Eintrag.
-- Karte ``custom:dawarich-karte`` (wird automatisch geladen): Weg je Tag oder 24 Stunden, Säulen je Stunde HA ↔ Dawarich.
-- Dienste ``dawarich_karte.punkte`` (für die Karte) und ``dawarich_karte.pruefen``.
+- Karte ``custom:dawarich-karte`` (wird automatisch geladen): Weg je Tag oder 24 Stunden, Säulen je Stunde
+  HA ↔ Dawarich und die Stationen des Tages (Orte und Fahrten wie in der Google-Zeitachse).
+- Dienste ``dawarich_karte.punkte`` und ``dawarich_karte.zeitachse`` (für die Karte) und ``dawarich_karte.pruefen``.
 - Sensoren ``sensor.dawarich_pruefung``, ``binary_sensor.dawarich_problem_*``, ``sensor.dawarich_punkte_heute``,
   ``sensor.dawarich_letzter_punkt``, ``sensor.dawarich_ha_positionen_heute``.
 """

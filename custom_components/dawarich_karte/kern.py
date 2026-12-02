@@ -45,6 +45,10 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def _zahl_ok(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
 def _wahr(wert: Any) -> bool:
     if isinstance(wert, bool):
         return wert
@@ -134,10 +138,13 @@ class DawarichKern:
             return await self.async_punkte(daten)
         if name == "pruefen":
             return await self.async_pruefen()
+        if name == "zeitachse":
+            return await self.async_zeitachse(daten)
         return {"ok": False, "fehler": "Unbekannter Dienst: " + name}
 
-    async def async_punkte(self, d: dict[str, Any]) -> dict[str, Any]:
-        """Punkte aus Dawarich für einen Tag (ohne Datum: heute) oder die letzten 24 Stunden."""
+    @staticmethod
+    def _zeitraum(d: dict[str, Any]) -> dict[str, Any]:
+        """Ein Kalendertag (ohne Datum oder in der Zukunft: heute) oder die letzten 24 Stunden."""
         jetzt = dt_util.now()
         heute = jetzt.date()
         tag = None
@@ -151,17 +158,32 @@ class DawarichKern:
                 tag = heute
             von = dt_util.start_of_local_day(tag)
             bis = dt_util.start_of_local_day(tag + timedelta(days=1))
-        # für heute bis jetzt (+5 min), für frühere Tage bis 23:59:59
-        abfrage_bis = min(bis - timedelta(seconds=1), jetzt + timedelta(minutes=5))
+        return {
+            "jetzt": jetzt,
+            "tag": tag,
+            "von": von,
+            "bis": bis,
+            # für heute bis jetzt (+5 min), für frühere Tage bis 23:59:59
+            "abfrage_bis": min(bis - timedelta(seconds=1), jetzt + timedelta(minutes=5)),
+            "antwort": {
+                "ok": False,
+                "zeitraum": "24h" if tag is None else "tag",
+                "datum": tag.isoformat() if tag is not None else None,
+                "heute": heute.isoformat(),
+                "ist_heute": tag == heute,
+                "von": von.isoformat(),
+                "bis": bis.isoformat(),
+                "jetzt": jetzt.isoformat(),
+            },
+        }
+
+    async def async_punkte(self, d: dict[str, Any]) -> dict[str, Any]:
+        """Punkte aus Dawarich für einen Tag (ohne Datum: heute) oder die letzten 24 Stunden."""
+        z = self._zeitraum(d)
+        von = z["von"]
+        abfrage_bis = z["abfrage_bis"]
         antwort: dict[str, Any] = {
-            "ok": False,
-            "zeitraum": "24h" if tag is None else "tag",
-            "datum": tag.isoformat() if tag is not None else None,
-            "heute": heute.isoformat(),
-            "ist_heute": tag == heute,
-            "von": von.isoformat(),
-            "bis": bis.isoformat(),
-            "jetzt": jetzt.isoformat(),
+            **z["antwort"],
             "anzahl": 0,
             "punkte": [],
             "dawarich_url": None,
@@ -188,6 +210,83 @@ class DawarichKern:
             pk = antwort.pop("punkte")
             antwort["erster"] = dt_util.as_local(dt_util.utc_from_timestamp(pk[0][2])).isoformat() if pk else None
             antwort["letzter"] = dt_util.as_local(dt_util.utc_from_timestamp(pk[-1][2])).isoformat() if pk else None
+        return antwort
+
+    def _zonen(self) -> list[dict[str, Any]]:
+        """Zonen aus HA (Name, Mitte, Radius, Symbol) – damit heißen Besuche wie die eigenen Orte."""
+        zonen = []
+        for st in self.hass.states.async_all("zone"):
+            a = st.attributes
+            lat, lon, radius = a.get("latitude"), a.get("longitude"), a.get("radius")
+            if not (_zahl_ok(lat) and _zahl_ok(lon) and _zahl_ok(radius)):
+                continue
+            zonen.append(
+                {
+                    "entity_id": st.entity_id,
+                    "name": str(a.get("friendly_name") or st.entity_id.split(".", 1)[1]),
+                    "lat": float(lat),
+                    "lon": float(lon),
+                    "radius": float(radius),
+                    "icon": a.get("icon"),
+                }
+            )
+        return zonen
+
+    def _position(self) -> tuple[float, float] | None:
+        """Aktuelle Position des Handys laut HA (für „läuft noch“ beim letzten Besuch)."""
+        st = self._zustand(self.tracker)
+        if st is None:
+            return None
+        lat, lon = st.attributes.get("latitude"), st.attributes.get("longitude")
+        return (float(lat), float(lon)) if _zahl_ok(lat) and _zahl_ok(lon) else None
+
+    async def async_zeitachse(self, d: dict[str, Any]) -> dict[str, Any]:
+        """Besuche und Fahrten aus Dawarich für einen Tag (ohne Datum: heute) oder die letzten 24 Stunden.
+
+        Wie die Tagesansicht der Google-Zeitachse: Orte (mit HA-Zone oder Adresse) und dazwischen die Fahrten.
+        Die Adressen kommen aus /api/v1/visits (die Zeitachse von Dawarich liefert nur Name, Stadt und Land).
+        """
+        z = self._zeitraum(d)
+        von, bis, jetzt = z["von"], z["bis"], z["jetzt"]
+        antwort: dict[str, Any] = {
+            **z["antwort"],
+            "eintraege": [],
+            "zusammenfassung": {"km": 0, "fahrzeit_min": 0, "besuche": 0, "orte": 0, "modi": {}},
+            "dawarich_url": None,
+            "fehler": None,
+        }
+        zug = self._zugang()
+        if zug is None:
+            antwort["fehler"] = "Die Dawarich-Integration ist nicht eingerichtet."
+            return antwort
+        antwort["dawarich_url"] = zug["url"]
+        erg = await api.zeitachse_holen(self.hass, zug, von.isoformat(), z["abfrage_bis"].isoformat())
+        if erg["fehler"] is not None:
+            antwort["fehler"] = (
+                "Diese Dawarich-Version kennt die Zeitachse noch nicht (bitte Dawarich aktualisieren)"
+                if erg["status"] == 404
+                else logik.fehlertext(erg)
+            )
+            return antwort
+        # Adressen: ab dem frühesten Besuch (der erste kann am Vortag begonnen haben)
+        besuche: Any = []
+        erster = logik.erster_besuch(erg["daten"], von)
+        if erster is not None:
+            b = await api.besuche_holen(self.hass, zug, erster.isoformat(), z["abfrage_bis"].isoformat())
+            besuche = b["daten"] if b["fehler"] is None else []
+            if b["fehler"] is not None:
+                antwort["hinweis"] = "Adressen fehlen (" + logik.fehlertext(b) + ")"
+        try:
+            antwort.update(
+                logik.zeitachse_aufbereiten(erg["daten"], besuche, von, bis, jetzt, self._zonen(), self._position())
+            )
+        except Exception:  # noqa: BLE001 – unerwartete Antwort: Fehler in der Liste statt Ausnahme im Dienst
+            _LOGGER.exception("Zeitachse aus Dawarich nicht lesbar")
+            antwort["fehler"] = "Die Antwort von Dawarich ließ sich nicht lesen (Einzelheiten im Protokoll)"
+            return antwort
+        antwort["ok"] = True
+        if _wahr(d.get("rohdaten", False)):
+            antwort["roh"] = {"zeitachse": erg["daten"], "besuche": besuche}
         return antwort
 
     # ------------------------------------------------------------ Selbstprüfung

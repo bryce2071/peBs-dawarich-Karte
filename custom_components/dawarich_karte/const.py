@@ -5,7 +5,7 @@ from __future__ import annotations
 DOMAIN = "dawarich_karte"
 NAME = "Dawarich-Karte und Prüfung"
 GERAET = "Dawarich"  # Gerätename = Vorsilbe der Entitätsnamen („Dawarich Prüfung“, „Dawarich Punkte heute“ …)
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 
 # Die offizielle Dawarich-Integration (Adresse, API-Schlüssel, Sender-Sensor)
 DAWARICH_DOMAIN = "dawarich"
@@ -57,8 +57,30 @@ LETZTER_PUNKT_TAGE = 60  # ohne Punkte heute: neuesten Punkt der letzten 60 Tage
 # Abfragen bei Dawarich
 ZEITLIMIT_HEALTH_S = 10
 ZEITLIMIT_PUNKTE_S = 30
+ZEITLIMIT_ZEITACHSE_S = 30
 PRO_SEITE = 1000
 MAX_SEITEN = 40
+
+# Zeitachse (Besuche und Fahrten aus Dawarich, wie die Tagesansicht der Google-Zeitachse)
+LUECKE_MIN = 45  # so lange ohne Besuch und Fahrt zwischen zwei Einträgen = Lücke (wie in Dawarich)
+LAEUFT_MIN = 60  # letzter Besuch heute endete höchstens so lange vor jetzt …
+LAEUFT_M = 250  # … und das Handy ist noch so nah dran → Aufenthalt läuft noch
+ZUHAUSE = "Zuhause"  # Name für zone.home (statt des Ortsnamens aus den Einstellungen)
+UNBEKANNTER_ORT = "Unbekannter Ort"
+DAWARICH_UNBEKANNT = ("Unknown Location", "Suggested place")  # Platzhalternamen von Dawarich
+MODI = (
+    "unknown",
+    "stationary",
+    "walking",
+    "running",
+    "cycling",
+    "driving",
+    "bus",
+    "train",
+    "flying",
+    "boat",
+    "motorcycle",
+)
 
 # Karte (wird auf allen Dashboards automatisch geladen)
 STATIC_URL = "/dawarich_karte_dateien"
@@ -72,8 +94,8 @@ OPT_SENDER = "sender"  # Sensor der Dawarich-Integration mit dem Ergebnis der le
 OPT_EINTRAG = "dawarich_eintrag"  # Eintrag der Dawarich-Integration ("" = erster)
 
 # Dienste
-DIENSTE = ("punkte", "pruefen")
-NUR_ANTWORT = ("punkte",)
+DIENSTE = ("punkte", "pruefen", "zeitachse")
+NUR_ANTWORT = ("punkte", "zeitachse")
 
 # Frühere Pyscript-Fassung (pyscript/dawarich.py): solange sie läuft, wartet die Integration
 PYSCRIPT_DIENST = ("pyscript", "dawarich_punkte")

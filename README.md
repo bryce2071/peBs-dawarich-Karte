@@ -2,17 +2,20 @@
 
 Zeigt den **Weg eines Tages aus [Dawarich](https://dawarich.app)** auf der Karte von Home Assistant – mit
 Tagesnavigation, „24 Std.“ und einem Säulendiagramm je Stunde, das vergleicht, was Home Assistant an Dawarich
-weitergegeben hat und was dort angekommen ist. Dazu eine **Selbstprüfung** des Wegs Handy → Home Assistant →
-Dawarich alle 5 Minuten, mit Sensoren für Dashboard, Verlauf und eigene Meldungen.
+weitergegeben hat und was dort angekommen ist. Daneben die **Stationen des Tages** wie in der Google-Zeitachse:
+Orte mit Zeit und Adresse, dazwischen die Fahrten mit Strecke und Dauer. Dazu eine **Selbstprüfung** des Wegs
+Handy → Home Assistant → Dawarich alle 5 Minuten, mit Sensoren für Dashboard, Verlauf und eigene Meldungen.
 
 *English: Shows the track of a day from Dawarich on the Home Assistant map (day navigation, last 24 hours, hourly
-bars comparing positions sent by Home Assistant with points stored in Dawarich) and checks every 5 minutes whether
-positions get from the phone via Home Assistant into Dawarich. Requires the Dawarich integration. German user
-interface.*
+bars comparing positions sent by Home Assistant with points stored in Dawarich), lists the day's visits and journeys
+like Google Timeline, and checks every 5 minutes whether positions get from the phone via Home Assistant into
+Dawarich. Requires the Dawarich integration. German user interface.*
 
 ## Voraussetzungen
 
 - Home Assistant 2025.1 oder neuer.
+- Für die Stationen: Dawarich mit Zeitachse (`/api/v1/timeline`, Dawarich 1.x) und eingeschalteten
+  Besuchsvorschlägen (Standard; in Dawarich unter Einstellungen → Hintergrundaufgaben).
 - Die Dawarich-Integration für Home Assistant (**dawarich-home-assistant**, Domäne `dawarich`): Sie schickt
   jede Position des Handys an Dawarich. Adresse und API-Schlüssel liest diese Integration zur Laufzeit aus deren
   Eintrag – sie werden nirgends gespeichert oder ausgegeben.
@@ -34,10 +37,29 @@ interface.*
    hoehe: 380
    ```
 
-   Optional: `entity` (anderer Tracker), `titel`, `farbe`, `ha_farbe`, `diagramm: false`, `aktualisieren` (Sekunden).
+   Optional: `entity` (anderer Tracker), `titel`, `farbe`, `ha_farbe`, `diagramm: false`, `liste: false` (ohne
+   Stationen), `aktualisieren` (Sekunden).
 
    Beim Öffnen und bei jedem Wechsel des Tages zeigt die Karte den ganzen Weg (heute bzw. 24 Std. samt aktueller
    Position). Funktioniert mit der Karte von Home Assistant ab 2026.11 (MapLibre) und mit älteren Versionen (Leaflet).
+
+## Stationen
+
+Die Liste der Orte und Fahrten des gewählten Tages (oder der letzten 24 Stunden), wie die Tagesansicht der
+Google-Zeitachse. Ist die Karte mindestens 820 Pixel breit, steht die Liste rechts daneben, sonst darunter.
+
+- **Orte:** Liegt ein Ort in einer Zone von Home Assistant, heißt er wie die Zone (`zone.home` als „Zuhause“, bei
+  überlappenden Zonen die kleinere). Sonst gilt ein in Dawarich selbst vergebener Name, dann ein Bereich aus Dawarich,
+  dann der Ort, den Dawarich gefunden hat. Darunter die Adresse, Zeit und Dauer; „jetzt hier“, solange das Handy
+  noch dort ist. Unsichere Halte (Dawarich ist sich nicht sicher) stehen mit „unsicher“ da.
+- **Fahrten:** Verkehrsmittel (Auto, zu Fuß, Fahrrad, Zug …, sonst „Unterwegs“), Strecke, Dauer und Uhrzeit.
+- **Keine Daten:** Lücken ab 45 Minuten ohne Ort und Fahrt.
+- Oben die Strecke und Fahrzeit des Tages und die Zahl der Besuche.
+- **Antippen** hebt den Eintrag auf der Karte hervor (der übrige Weg wird grau) und zeigt ihn; noch einmal antippen
+  oder **Ganzer Tag** zeigt wieder alles.
+
+Orte und Fahrten erkennt Dawarich selbst, einige Minuten nach jedem Halt. Fehlt etwas oder ist ein Ort falsch,
+lässt es sich in Dawarich in der Zeitleiste auf der Karte korrigieren.
 
 ## Was geprüft wird
 
@@ -74,6 +96,10 @@ content: >
 - `dawarich_karte.punkte` (Antwort mit Daten): `zeitraum` (`tag` oder `24h`), `datum` (JJJJ-MM-TT, ohne = heute),
   `rohdaten` und `nur_zusammenfassung` zur Fehlersuche. Antwort: `punkte` = `[lat, lon, zeitstempel, quelle_nr]`
   (aufsteigend), `quellen_namen`, `quellen` (Anzahl je Quelle), `von`/`bis`, `dawarich_url`, `tracker`.
+- `dawarich_karte.zeitachse` (Antwort mit Daten): `zeitraum`, `datum` wie oben, `rohdaten` zur Fehlersuche. Antwort:
+  `eintraege` (Art `besuch` mit `titel`, `zusatz` (Adresse), `ort_art`, `zone`, `von`, `bis`, `dauer_min`, `laeuft`;
+  Art `fahrt` mit `modus`, `km`, `dauer_min`; Art `luecke`) und `zusammenfassung` (`km`, `fahrzeit_min`,
+  `besuche`, `orte`, `modi`). Holt `/api/v1/timeline` und für die Adressen `/api/v1/visits` bei Dawarich.
 - `dawarich_karte.pruefen`: Prüfung sofort.
 
 ## Umstieg von der Pyscript-Fassung
