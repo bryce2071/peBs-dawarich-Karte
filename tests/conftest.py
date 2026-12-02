@@ -59,6 +59,9 @@ class DawarichServer:
         self.besuche: list[dict[str, Any]] = []
         self.status_zeitachse = 200
         self.status_besuche = 200
+        # /api/v1/places/nearby (Geocoder von Dawarich): (lat, lon auf 4 Stellen) → Orte
+        self.umgebung: dict[tuple[float, float], list[dict[str, Any]]] = {}
+        self.status_umgebung = 200
 
     def punkt(self, wann: datetime, quelle: str = "Dawarich", lat: float = HEIM[0], lon: float = HEIM[1]) -> None:
         self.punkte.append(
@@ -93,6 +96,13 @@ class DawarichServer:
             seite = int(params["page"])
             seiten = max(1, -(-len(treffer) // pro))
             return (200, json.dumps(treffer[(seite - 1) * pro : seite * pro]), {"X-Total-Pages": str(seiten)})
+        if pfad == "/api/v1/places/nearby":
+            if headers.get("Authorization") != "Bearer " + API_SCHLUESSEL:
+                return (401, '{"error": "unauthorized"}', {})
+            if self.status_umgebung != 200:
+                return (self.status_umgebung, "{}", {})
+            ort = (round(float(params["latitude"]), 4), round(float(params["longitude"]), 4))
+            return (200, json.dumps({"places": self.umgebung.get(ort, [])}), {})
         if pfad in ("/api/v1/timeline", "/api/v1/visits"):
             if headers.get("Authorization") != "Bearer " + API_SCHLUESSEL:
                 return (401, '{"error": "unauthorized"}', {})

@@ -5,7 +5,7 @@ from __future__ import annotations
 DOMAIN = "dawarich_karte"
 NAME = "Dawarich-Karte und Prüfung"
 GERAET = "Dawarich"  # Gerätename = Vorsilbe der Entitätsnamen („Dawarich Prüfung“, „Dawarich Punkte heute“ …)
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 # Die offizielle Dawarich-Integration (Adresse, API-Schlüssel, Sender-Sensor)
 DAWARICH_DOMAIN = "dawarich"
@@ -58,6 +58,8 @@ LETZTER_PUNKT_TAGE = 60  # ohne Punkte heute: neuesten Punkt der letzten 60 Tage
 ZEITLIMIT_HEALTH_S = 10
 ZEITLIMIT_PUNKTE_S = 30
 ZEITLIMIT_ZEITACHSE_S = 30
+ZEITLIMIT_UMGEBUNG_S = 10
+UMGEBUNG_BUDGET_S = 15  # so lange höchstens je Aufruf nach Namen für Orte suchen
 PRO_SEITE = 1000
 MAX_SEITEN = 40
 
@@ -67,7 +69,83 @@ LAEUFT_MIN = 60  # letzter Besuch heute endete höchstens so lange vor jetzt …
 LAEUFT_M = 250  # … und das Handy ist noch so nah dran → Aufenthalt läuft noch
 ZUHAUSE = "Zuhause"  # Name für zone.home (statt des Ortsnamens aus den Einstellungen)
 UNBEKANNTER_ORT = "Unbekannter Ort"
-DAWARICH_UNBEKANNT = ("Unknown Location", "Suggested place")  # Platzhalternamen von Dawarich
+# Platzhalter statt eines Namens (Dawarich selbst und der Import der Google-Zeitachse, kleingeschrieben)
+PLATZHALTER = (
+    "unknown location",
+    "suggested place",
+    "unknown",
+    "unknown place",
+    "frequent place",
+    "searched address",
+    "aliased location",
+)
+ORTSARTEN = {"home": "Zuhause", "work": "Arbeit"}  # Google-Import: nur die Art des Orts statt eines Namens
+MIN_FAHRT_KM = 0.1  # kürzere „Fahrten“ (Stehen mit Zittern im Ort) stehen nicht in der Liste
+# Höchste glaubhafte Durchschnittsgeschwindigkeit (km/h) – schneller war es kein Fußweg bzw. keine Radfahrt
+MODUS_GRENZE_KMH = {"walking": 10, "running": 20, "cycling": 35}
+MAX_KMH_STRASSE = 160  # schneller „in Bewegung“ ist unmöglich → Angabe der Bewegungszeit weglassen
+# Orte ohne Namen: Umgebung über den Geocoder von Dawarich (/api/v1/places/nearby)
+UMGEBUNG_RADIUS_KM = 0.1
+UMGEBUNG_M = 75  # so nah muss ein benannter Ort (Restaurant, Tankstelle …) liegen
+UMGEBUNG_MAX_ABFRAGEN = 8  # neue Abfragen je Aufruf (der Rest beim nächsten Laden)
+UMGEBUNG_GUELTIG_S = 7 * 24 * 3600  # gefundene Namen so lange merken
+UMGEBUNG_LEER_S = 30 * 60  # nichts gefunden (oder Geocoder ausgelastet): so lange nicht neu fragen
+POI_ARTEN = (
+    "amenity",
+    "shop",
+    "tourism",
+    "leisure",
+    "office",
+    "craft",
+    "healthcare",
+    "historic",
+    "sport",
+    "club",
+    "public_transport",
+    "railway",
+    "aeroway",
+    "building",
+    "man_made",
+    "emergency",
+)
+# Symbol und Farbe je Art des Orts (OpenStreetMap osm_key/osm_value)
+KATEGORIEN = {
+    ("amenity", "restaurant"): ("mdi:silverware-fork-knife", "essen"),
+    ("amenity", "fast_food"): ("mdi:food", "essen"),
+    ("amenity", "cafe"): ("mdi:coffee", "essen"),
+    ("amenity", "ice_cream"): ("mdi:ice-cream", "essen"),
+    ("amenity", "bar"): ("mdi:glass-cocktail", "essen"),
+    ("amenity", "pub"): ("mdi:glass-mug-variant", "essen"),
+    ("amenity", "biergarten"): ("mdi:glass-mug-variant", "essen"),
+    ("shop", "bakery"): ("mdi:baguette", "essen"),
+    ("amenity", "fuel"): ("mdi:gas-station", "tanken"),
+    ("amenity", "charging_station"): ("mdi:ev-station", "tanken"),
+    ("amenity", "parking"): ("mdi:parking", None),
+    ("amenity", "pharmacy"): ("mdi:pharmacy", None),
+    ("amenity", "hospital"): ("mdi:hospital-building", None),
+    ("amenity", "doctors"): ("mdi:doctor", None),
+    ("amenity", "dentist"): ("mdi:tooth-outline", None),
+    ("amenity", "school"): ("mdi:school", None),
+    ("amenity", "kindergarten"): ("mdi:teddy-bear", None),
+    ("amenity", "bank"): ("mdi:bank", None),
+    ("amenity", "post_office"): ("mdi:email-outline", None),
+    ("amenity", "place_of_worship"): ("mdi:church", None),
+    ("tourism", "hotel"): ("mdi:bed", None),
+    ("leisure", "park"): ("mdi:tree", None),
+    ("leisure", "fitness_centre"): ("mdi:dumbbell", None),
+    ("leisure", "sports_centre"): ("mdi:dumbbell", None),
+    ("leisure", "swimming_pool"): ("mdi:pool", None),
+    ("railway", "station"): ("mdi:train", None),
+    ("shop", "supermarket"): ("mdi:cart", None),
+}
+KATEGORIE_ART = {
+    "shop": ("mdi:shopping", None),
+    "office": ("mdi:office-building", None),
+    "craft": ("mdi:tools", None),
+    "healthcare": ("mdi:medical-bag", None),
+    "tourism": ("mdi:camera", None),
+    "leisure": ("mdi:tree", None),
+}
 MODI = (
     "unknown",
     "stationary",

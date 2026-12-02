@@ -13,7 +13,6 @@ from typing import Any
 
 from .const import (
     AKKU_ONLINE_MIN,
-    DAWARICH_UNBEKANNT,
     FEHLEN_ANTEIL,
     FEHLEN_MIN,
     GPS_GROB_M,
@@ -23,15 +22,24 @@ from .const import (
     HANDY_FEHLER_MIN,
     HANDY_HINWEIS_MIN,
     HANDY_ZONE_FEHLER_MIN,
+    KATEGORIE_ART,
+    KATEGORIEN,
     LAEUFT_M,
     LAEUFT_MIN,
     LUECKE_MIN,
+    MAX_KMH_STRASSE,
+    MIN_FAHRT_KM,
     MODI,
+    MODUS_GRENZE_KMH,
+    ORTSARTEN,
+    PLATZHALTER,
+    POI_ARTEN,
     PRUEFUNGEN,
     RANG,
     REIHE,
     RUECKSTAND_MIN,
     SENDER_START_S,
+    UMGEBUNG_M,
     UNBEKANNTER_ORT,
     ZUHAUSE,
 )
@@ -444,6 +452,123 @@ def _minuten(von: datetime, bis: datetime) -> int:
     return max(0, round((bis - von).total_seconds() / 60))
 
 
+def ist_platzhalter(name: str) -> bool:
+    """„Unknown“, „Unknown Location“ … – Dawarich bzw. der Google-Import kennt keinen Namen."""
+    return name.strip().casefold() in PLATZHALTER
+
+
+def umgebung_schluessel(lat: float, lon: float) -> tuple[float, float]:
+    """Merkschlüssel für die Umgebung eines Orts (auf etwa 10 m gerundet)."""
+    return (round(lat, 4), round(lon, 4))
+
+
+def _benennung(e: dict[str, Any], zonen: list[dict[str, Any]]) -> dict[str, Any]:
+    """Was Dawarich und die HA-Zonen über den Namen eines Besuchs wissen (ohne Umgebung)."""
+    ort = e.get("place") if isinstance(e.get("place"), dict) else {}
+    bereich = e.get("area") if isinstance(e.get("area"), dict) else {}
+    lat, lon = _koordinaten(e)
+    anzeige = _text(e.get("name"))
+    ortsart = ORTSARTEN.get(anzeige.casefold())
+    if ist_platzhalter(anzeige) or ortsart:
+        anzeige = ""
+    haupt, rest = name_teilen(anzeige)
+    return {
+        "ort": ort,
+        "bereich": bereich,
+        "lat": lat,
+        "lon": lon,
+        "zone": zone_finden(lat, lon, zonen) if lat is not None and lon is not None else None,
+        "eigener": _text(e.get("editable_name")),
+        "ortsart": ortsart,
+        "haupt": haupt,
+        "rest": rest,
+        "bereich_name": _text(bereich.get("name")),
+    }
+
+
+def braucht_umgebung(e: dict[str, Any], zonen: list[dict[str, Any]]) -> tuple[float, float] | None:
+    """Ort eines Besuchs ohne jeden Namen (keine Zone, kein Name in Dawarich) – dafür die Umgebung abfragen."""
+    n = _benennung(e, zonen)
+    if n["lat"] is None or n["zone"] is not None or n["eigener"] or n["bereich_name"] or n["ortsart"] or n["haupt"]:
+        return None
+    return (n["lat"], n["lon"])
+
+
+def orte_ohne_namen(
+    antwort: Any, von: datetime, bis: datetime, zonen: list[dict[str, Any]]
+) -> list[tuple[float, float]]:
+    """Orte der Besuche im Zeitraum, die nur über die Umgebung einen Namen bekommen können."""
+    vorbereitet = zonen_vorbereiten(zonen)
+    orte: list[tuple[float, float]] = []
+    for tag in _tage(antwort):
+        liste = tag.get("entries")
+        for e in liste if isinstance(liste, list) else []:
+            if not isinstance(e, dict) or e.get("type") != "visit":
+                continue
+            start, ende = zeit_lesen(e.get("started_at")), zeit_lesen(e.get("ended_at"))
+            if start is None or ende is None or ende <= von or start >= bis:
+                continue
+            ort = braucht_umgebung(e, vorbereitet)
+            if ort is not None and umgebung_schluessel(*ort) not in {umgebung_schluessel(*o) for o in orte}:
+                orte.append(ort)
+    return orte
+
+
+def _symbol_der_art(schluessel: Any, wert: Any) -> tuple[str, str | None] | None:
+    if (schluessel, wert) in KATEGORIEN:
+        return KATEGORIEN[(schluessel, wert)]
+    return KATEGORIE_ART.get(schluessel)
+
+
+def ort_aus_umgebung(daten: Any, lat: float, lon: float) -> dict[str, Any] | None:
+    """Antwort von /api/v1/places/nearby (Geocoder von Dawarich) → Name, Adresse und Symbol des Orts.
+
+    Ein benanntes Ziel (Restaurant, Tankstelle, Firma …) höchstens UMGEBUNG_M entfernt, sonst die nächste Adresse.
+    """
+    orte = daten.get("places") if isinstance(daten, dict) else daten
+    if not isinstance(orte, list):
+        return None
+    kandidaten = []
+    for o in orte:
+        if not isinstance(o, dict):
+            continue
+        o_lat, o_lon = _zahl(o.get("latitude")), _zahl(o.get("longitude"))
+        abstand = abstand_m(lat, lon, o_lat, o_lon) if o_lat is not None and o_lon is not None else 1e9
+        kandidaten.append((abstand, o))
+    kandidaten.sort(key=lambda x: x[0])
+
+    def adresse(o: dict[str, Any]) -> tuple[str, str]:
+        strasse = " ".join(t for t in (_text(o.get("street")), _text(o.get("housenumber"))) if t)
+        ort = " ".join(t for t in (_text(o.get("postcode")), _text(o.get("city"))) if t)
+        return strasse, ort
+
+    for abstand, o in kandidaten:
+        if abstand > UMGEBUNG_M:
+            break
+        name = _text(o.get("name"))
+        strasse, ort = adresse(o)
+        if (
+            name
+            and not ist_platzhalter(name)
+            and o.get("osm_key") in POI_ARTEN
+            and name.casefold() not in (strasse.casefold(), _text(o.get("street")).casefold(), ort.casefold())
+        ):
+            art = _symbol_der_art(o.get("osm_key"), o.get("osm_value"))
+            return {
+                "titel": name,
+                "zusatz": ", ".join(t for t in (strasse, ort) if t),
+                "symbol": art[0] if art else "mdi:map-marker",
+                "kategorie": art[1] if art else None,
+            }
+    for abstand, o in kandidaten:
+        if abstand > UMGEBUNG_M * 2:
+            break
+        strasse, ort = adresse(o)
+        if strasse:
+            return {"titel": strasse, "zusatz": ort, "symbol": "mdi:map-marker", "kategorie": None}
+    return None
+
+
 def _besuch(
     e: dict[str, Any],
     start: datetime,
@@ -453,47 +578,52 @@ def _besuch(
     adressen: dict[Any, str],
     zonen: list[dict[str, Any]],
     zone_lokal: Any,
+    umgebung: dict[tuple[float, float], Any],
 ) -> dict[str, Any]:
-    ort = e.get("place") if isinstance(e.get("place"), dict) else {}
-    bereich = e.get("area") if isinstance(e.get("area"), dict) else {}
-    lat, lon = _koordinaten(e)
-    zone = zone_finden(lat, lon, zonen) if lat is not None and lon is not None else None
-    eigener = _text(e.get("editable_name"))
-    anzeige = _text(e.get("name"))
-    if anzeige in DAWARICH_UNBEKANNT:
-        anzeige = ""
+    n = _benennung(e, zonen)
+    zone, haupt, rest = n["zone"], n["haupt"], n["rest"]
     adresse = adressen.get(e.get("visit_id"), "")
-    haupt, rest = name_teilen(anzeige)
-    bereich_name = _text(bereich.get("name"))
+    gefunden = (
+        umgebung.get(umgebung_schluessel(n["lat"], n["lon"])) if n["lat"] is not None and n["lon"] is not None else None
+    )
+    symbol, kategorie, vermutet = "mdi:map-marker", None, False
 
     # Art des Orts (Symbol und Farbe in der Liste)
     if zone is not None:
         art = "zuhause" if zone["zuhause"] else "zone"
         symbol = "mdi:home" if zone["zuhause"] else (zone.get("icon") or "mdi:map-marker-radius")
-    elif bereich_name:
+    elif n["bereich_name"]:
         art, symbol = "bereich", "mdi:map-marker-radius"
-    elif haupt:
-        art, symbol = "ort", "mdi:map-marker"
+    elif n["ortsart"] == ZUHAUSE:
+        art, symbol = "zuhause", "mdi:home"
+    elif n["ortsart"]:
+        art, symbol = "ort", "mdi:briefcase"
+    elif haupt or gefunden or n["eigener"]:
+        art = "ort"
     else:
         art, symbol = "unbekannt", "mdi:map-marker-question-outline"
 
-    # Name: selbst vergebener Name in Dawarich, dann HA-Zone, dann Bereich aus Dawarich, dann der gefundene Ort
-    if eigener:
-        titel = eigener
-        zusatz = _ohne_titel(titel, adresse) if adresse else ("" if haupt == eigener else rest)
+    # Name: eigener Name in Dawarich, HA-Zone, Bereich aus Dawarich, Ortsart (Google), Name in Dawarich, Umgebung
+    if n["eigener"]:
+        titel = n["eigener"]
+        zusatz = _ohne_titel(titel, adresse) if adresse else ("" if haupt == titel else rest)
     elif zone is not None:
         titel = zone["name"]
         dawarich_name = ", ".join(t for t in (haupt, rest) if t)
         zusatz = adresse or ("" if haupt.casefold() == titel.casefold() else dawarich_name)
-    elif bereich_name:
-        titel = bereich_name
-        zusatz = adresse
+    elif n["bereich_name"]:
+        titel, zusatz = n["bereich_name"], adresse
+    elif n["ortsart"]:
+        titel, zusatz = n["ortsart"], adresse or (gefunden or {}).get("zusatz", "")
     elif haupt:
         titel = haupt
         zusatz = _ohne_titel(titel, adresse) if adresse else rest
+    elif gefunden:
+        titel, zusatz = gefunden["titel"], adresse or gefunden["zusatz"]
+        symbol, kategorie, vermutet = gefunden["symbol"], gefunden["kategorie"], True
     else:
         titel = UNBEKANNTER_ORT
-        zusatz = adresse or _text(ort.get("city"))
+        zusatz = adresse or _text(n["ort"].get("city"))
 
     gesamt = _zahl(e.get("duration"))
     return {
@@ -503,9 +633,11 @@ def _besuch(
         "zusatz": zusatz,
         "ort_art": art,
         "symbol": symbol,
+        "kategorie": kategorie,
+        "vermutet": vermutet,
         "zone": zone["entity_id"] if zone is not None else None,
-        "lat": lat,
-        "lon": lon,
+        "lat": n["lat"],
+        "lon": n["lon"],
         "von": start.astimezone(zone_lokal).isoformat(),
         "bis": ende.astimezone(zone_lokal).isoformat(),
         "dauer_min": _minuten(max(start, von), min(ende, bis)),
@@ -516,7 +648,7 @@ def _besuch(
         "bestaetigt": e.get("status") == "confirmed",
         "unsicher": e.get("status") != "confirmed" and e.get("confidence_band") == "low",
         "punkte": e.get("point_count") if isinstance(e.get("point_count"), int) else None,
-        "_ort": _ort_kennung(e, zone, bereich),
+        "_ort": _ort_kennung(e, zone, n["bereich"]),
     }
 
 
@@ -541,8 +673,15 @@ def _fahrt(
     anteil = teil_s / gesamt_s if gesamt_s > 0 else 1.0
     km_gesamt = _zahl(e.get("distance")) or 0.0
     modus = e.get("dominant_mode") if e.get("dominant_mode") in MODI else "unknown"
+    kmh = _zahl(e.get("avg_speed"))
+    if kmh is None and gesamt_s > 0:
+        kmh = km_gesamt / (gesamt_s / 3600)
+    if modus in MODUS_GRENZE_KMH and kmh is not None and kmh > MODUS_GRENZE_KMH[modus]:
+        modus = "driving"  # mit über 35 km/h im Schnitt fährt niemand Rad
     # Die Zeit in Bewegung gilt für die ganze Fahrt (am Folgetag teilt Dawarich sie nach seiner Zeitzone auf)
     bewegt = None if e.get("continuation_of_date") else _zahl(e.get("moving_duration"))
+    if bewegt is not None and (bewegt <= 0 or km_gesamt / (bewegt / 3600) > MAX_KMH_STRASSE):
+        bewegt = None
     return {
         "art": "fahrt",
         "id": e.get("track_id"),
@@ -553,7 +692,7 @@ def _fahrt(
         "bis": ende.astimezone(zone_lokal).isoformat(),
         "dauer_min": round(teil_s / 60),
         "bewegt_min": round(bewegt * anteil / 60) if bewegt is not None else None,
-        "kmh": _zahl(e.get("avg_speed")),
+        "kmh": round(kmh, 1) if kmh is not None else None,
         "vorher": start < von,
         "nachher": ende > bis,
     }
@@ -586,6 +725,7 @@ def zeitachse_aufbereiten(
     jetzt: datetime,
     zonen: list[dict[str, Any]],
     position: tuple[float, float] | None = None,
+    umgebung: dict[tuple[float, float], Any] | None = None,
 ) -> dict[str, Any]:
     """Antwort von /api/v1/timeline (dazu Adressen aus /api/v1/visits) → Liste wie die Tagesansicht bei Google.
 
@@ -639,13 +779,15 @@ def zeitachse_aufbereiten(
         s1 = min(ende, bis)
         abgedeckt = s1 if abgedeckt is None else max(abgedeckt, s1)
         if typ == "visit":
-            eintraege.append(_besuch(e, start, ende, von, bis, adressen, vorbereitet, zone_lokal))
-        else:
+            eintraege.append(_besuch(e, start, ende, von, bis, adressen, vorbereitet, zone_lokal, umgebung or {}))
+        elif (_zahl(e.get("distance")) or 0.0) >= MIN_FAHRT_KM:
             eintraege.append(_fahrt(e, start, ende, von, bis, zone_lokal))
+        # kürzere „Fahrten“ sind Stehen mit Zittern im Ort – sie zählen nur als „Daten da“
 
     # Läuft der letzte Besuch noch? (heute, gerade erst zu Ende gemeldet und das Handy ist noch dort)
-    if eintraege and eintraege[-1]["art"] == "besuch" and position is not None and von <= jetzt <= bis:
-        letzter = eintraege[-1]
+    echte = [x for x in eintraege if x["art"] != "luecke"]
+    letzter = max(echte, key=lambda x: zeit_lesen(x["bis"]) or von) if echte else None
+    if letzter is not None and letzter["art"] == "besuch" and position is not None and von <= jetzt <= bis:
         ende = zeit_lesen(letzter["bis"])
         if ende is not None and letzter["lat"] is not None and 0 <= (jetzt - ende).total_seconds() <= LAEUFT_MIN * 60:
             zone = next((z for z in vorbereitet if z["entity_id"] == letzter["zone"]), None)

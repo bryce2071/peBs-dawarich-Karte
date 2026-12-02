@@ -25,7 +25,7 @@
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
  *   liste: true            # Stationen anzeigen (Standard)
  */
-const DAWARICH_KARTE_VERSION = "1.3.0";
+const DAWARICH_KARTE_VERSION = "1.4.0";
 
 // So nah zoomt das Einpassen höchstens – auch an einem Tag an nur einem Ort bleibt die Umgebung zu sehen
 const DK_ZOOM_NAH = 15;
@@ -128,6 +128,8 @@ const DK_STIL = `
   .besuch.zuhause .symbol, .besuch.zone .symbol { background: #1a73e8; }
   .besuch.bereich .symbol { background: #00897b; }
   .besuch.unbekannt .symbol { background: #9e9e9e; }
+  .besuch.essen .symbol { background: #e8710a; }
+  .besuch.tanken .symbol { background: #7e57c2; }
   .fahrt .symbol { background: var(--card-background-color, var(--ha-card-background, #fff));
                    color: var(--primary-text-color); border: 2px solid var(--divider-color); }
   .luecke .symbol { visibility: hidden; }
@@ -852,7 +854,8 @@ class DawarichKarte extends HTMLElement {
     if (e.vorher && e.nachher) return `den ganzen Tag (${von} – ${bis})`;
     if (e.vorher) return `bis ${bis} · seit ${von}`;
     if (e.nachher) return `ab ${von} · bis ${bis}`;
-    return `${von} – ${bis} · ${dkDauer(e.dauer_min)}${e.unsicher ? " · unsicher" : ""}`;
+    const zusatz = [e.unsicher ? "unsicher" : "", e.vermutet ? "Ort vermutet" : ""].filter(Boolean);
+    return `${von} – ${bis} · ${dkDauer(e.dauer_min)}${zusatz.length ? ` · ${zusatz.join(" · ")}` : ""}`;
   }
 
   _eintragHtml(e, i) {
@@ -879,6 +882,7 @@ class DawarichKarte extends HTMLElement {
         <div class="text"><div class="t">${modus.name}</div><div class="u">${teile.join(" · ")}</div></div></li>`;
     }
     const klassen = ["eintrag", "besuch", ["zuhause", "zone", "bereich", "ort", "unbekannt"].includes(e.ort_art) ? e.ort_art : "ort"];
+    if (["essen", "tanken"].includes(e.kategorie)) klassen.push(e.kategorie);
     if (e.unsicher) klassen.push("unsicher");
     if (gewaehlt) klassen.push("gewaehlt");
     const zusatz = e.zusatz ? `<div class="z" title="${this._text(e.zusatz)}">${this._text(e.zusatz)}</div>` : "";

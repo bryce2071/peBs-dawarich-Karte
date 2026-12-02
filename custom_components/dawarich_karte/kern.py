@@ -14,6 +14,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -39,6 +40,10 @@ from .const import (
     SIGNAL_AKTUALISIERT,
     STATUS_ICON,
     STATUS_TEXT,
+    UMGEBUNG_BUDGET_S,
+    UMGEBUNG_GUELTIG_S,
+    UMGEBUNG_LEER_S,
+    UMGEBUNG_MAX_ABFRAGEN,
     VERSION_SENSOR,
 )
 
@@ -71,6 +76,8 @@ class DawarichKern:
         # Ergebnis der letzten Prüfung (für die Sensoren)
         self.ergebnis: dict[str, Any] = {}
         self._lauf = asyncio.Lock()
+        # Namen für Orte ohne Namen (Umgebung über den Geocoder von Dawarich): Schlüssel → (gemerkt um, Ergebnis)
+        self._umgebung: dict[tuple[float, float], tuple[float, dict[str, Any] | None]] = {}
         self._abmelden: list[Callable[[], None]] = []
         self._start_timer: Callable[[], None] | None = None
 
@@ -240,6 +247,34 @@ class DawarichKern:
         lat, lon = st.attributes.get("latitude"), st.attributes.get("longitude")
         return (float(lat), float(lon)) if _zahl_ok(lat) and _zahl_ok(lon) else None
 
+    async def _umgebung_holen(
+        self, zug: dict[str, Any], orte: list[tuple[float, float]]
+    ) -> dict[tuple[float, float], dict[str, Any]]:
+        """Namen für Orte ohne Namen aus der Umgebung (Geocoder von Dawarich), gemerkt für die nächsten Aufrufe."""
+        beginn = time.monotonic()
+        if len(self._umgebung) > 2000:
+            self._umgebung.clear()
+        ergebnis: dict[tuple[float, float], dict[str, Any]] = {}
+        neu = 0
+        for lat, lon in orte:
+            schluessel = logik.umgebung_schluessel(lat, lon)
+            gemerkt = self._umgebung.get(schluessel)
+            if gemerkt is not None:
+                alter = time.monotonic() - gemerkt[0]
+                if alter < (UMGEBUNG_GUELTIG_S if gemerkt[1] else UMGEBUNG_LEER_S):
+                    if gemerkt[1]:
+                        ergebnis[schluessel] = gemerkt[1]
+                    continue
+            if neu >= UMGEBUNG_MAX_ABFRAGEN or time.monotonic() - beginn > UMGEBUNG_BUDGET_S:
+                continue  # beim nächsten Laden
+            neu += 1
+            antwort = await api.umgebung_holen(self.hass, zug, lat, lon)
+            ort = logik.ort_aus_umgebung(antwort["daten"], lat, lon) if antwort["fehler"] is None else None
+            self._umgebung[schluessel] = (time.monotonic(), ort)
+            if ort:
+                ergebnis[schluessel] = ort
+        return ergebnis
+
     async def async_zeitachse(self, d: dict[str, Any]) -> dict[str, Any]:
         """Besuche und Fahrten aus Dawarich für einen Tag (ohne Datum: heute) oder die letzten 24 Stunden.
 
@@ -276,9 +311,11 @@ class DawarichKern:
             besuche = b["daten"] if b["fehler"] is None else []
             if b["fehler"] is not None:
                 antwort["hinweis"] = "Adressen fehlen (" + logik.fehlertext(b) + ")"
+        zonen = self._zonen()
         try:
+            umgebung = await self._umgebung_holen(zug, logik.orte_ohne_namen(erg["daten"], von, bis, zonen))
             antwort.update(
-                logik.zeitachse_aufbereiten(erg["daten"], besuche, von, bis, jetzt, self._zonen(), self._position())
+                logik.zeitachse_aufbereiten(erg["daten"], besuche, von, bis, jetzt, zonen, self._position(), umgebung)
             )
         except Exception:  # noqa: BLE001 – unerwartete Antwort: Fehler in der Liste statt Ausnahme im Dienst
             _LOGGER.exception("Zeitachse aus Dawarich nicht lesbar")
