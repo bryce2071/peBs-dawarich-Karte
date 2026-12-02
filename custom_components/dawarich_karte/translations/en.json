@@ -72,6 +72,24 @@
     "pruefen": {
       "name": "Check now",
       "description": "Checks phone → HA → Dawarich and updates the check sensors (otherwise every 5 minutes)."
+    },
+    "zeitachse": {
+      "name": "Get timeline",
+      "description": "Returns the visits and journeys from Dawarich for one day (default: today) or the last 24 hours – like the day view of Google Timeline (used by the Dawarich map card).",
+      "fields": {
+        "zeitraum": {
+          "name": "Period",
+          "description": "tag (one calendar day) or 24h (the last 24 hours)."
+        },
+        "datum": {
+          "name": "Date",
+          "description": "Day as YYYY-MM-DD (only with tag; default today)."
+        },
+        "rohdaten": {
+          "name": "Raw data",
+          "description": "Also return Dawarich's answers unchanged (for troubleshooting)."
+        }
+      }
     }
   }
 }

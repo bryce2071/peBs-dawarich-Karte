@@ -13,21 +13,45 @@
  * Ansicht: Beim Öffnen und bei jedem Wechsel des Tages passt sich die Karte so an, dass der ganze Weg zu sehen ist
  *         (heute bzw. 24 Std. samt aktueller Position). Danach bleibt sie, wie man sie selbst verschoben hat.
  *
+ * Stationen: Liste der Orte und Fahrten des Tages wie in der Google-Zeitachse (Dienst dawarich_karte.zeitachse):
+ *         Orte mit Zeit und Adresse (HA-Zonen mit ihrem Namen), dazwischen die Fahrten mit km und Dauer. Ist die
+ *         Karte breit genug, steht die Liste rechts neben der Karte, sonst darunter. Ein Tipp auf einen Eintrag
+ *         hebt ihn auf der Karte hervor und zeigt ihn; noch ein Tipp (oder „Ganzer Tag“) zeigt wieder alles.
+ *
  * Beispiel:
  *   type: custom:dawarich-karte
  *   zeitraum: heute        # Startansicht: heute (Tagesansicht) oder 24h
  *   hoehe: 380             # Kartenhöhe in Pixeln
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
+ *   liste: true            # Stationen anzeigen (Standard)
  */
-const DAWARICH_KARTE_VERSION = "1.2.2";
+const DAWARICH_KARTE_VERSION = "1.3.0";
 
 // So nah zoomt das Einpassen höchstens – auch an einem Tag an nur einem Ort bleibt die Umgebung zu sehen
 const DK_ZOOM_NAH = 15;
+const DK_ZOOM_ORT = 17; // so nah an einen gewählten Ort
 const DK_RAND_PX = 28; // Abstand des Wegs zum Kartenrand
+const DK_GRAU = "#a9a9a9"; // übriger Weg, solange ein Eintrag der Liste gewählt ist
+
+// Verkehrsmittel aus Dawarich (dominant_mode)
+const DK_MODI = {
+  driving: { name: "Mit dem Auto", icon: "mdi:car" },
+  walking: { name: "Zu Fuß", icon: "mdi:walk" },
+  running: { name: "Joggen", icon: "mdi:run" },
+  cycling: { name: "Mit dem Fahrrad", icon: "mdi:bike" },
+  motorcycle: { name: "Mit dem Motorrad", icon: "mdi:motorbike" },
+  bus: { name: "Mit dem Bus", icon: "mdi:bus" },
+  train: { name: "Mit dem Zug", icon: "mdi:train" },
+  flying: { name: "Flug", icon: "mdi:airplane" },
+  boat: { name: "Mit dem Schiff", icon: "mdi:ferry" },
+  stationary: { name: "Kaum bewegt", icon: "mdi:map-marker-radius-outline" },
+  unknown: { name: "Unterwegs", icon: "mdi:map-marker-path" },
+};
 
 const DK_STIL = `
   :host { display: block; }
-  ha-card { overflow: hidden; }
+  ha-card { display: block; overflow: hidden; container: dk-karte / inline-size; }
+  .koerper { display: grid; grid-template-columns: minmax(0, 1fr); }
   .kopf { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px; }
   .kopfzeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .titel { font-size: 1.15em; font-weight: 500; color: var(--primary-text-color); line-height: 1.3; }
@@ -67,6 +91,65 @@ const DK_STIL = `
              color: var(--secondary-text-color); padding: 6px 16px 12px; }
   .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
                margin-right: 5px; vertical-align: -1px; }
+
+  /* Stationen (Orte und Fahrten) */
+  .liste-zelle { border-top: 1px solid var(--divider-color); }
+  .liste-kopf { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 16px 2px; min-height: 28px;
+                background: var(--card-background-color, var(--ha-card-background, #fff)); }
+  .liste-kopf .ueberschrift { font-weight: 500; color: var(--primary-text-color); margin-right: auto; }
+  .liste-kopf button { font: inherit; font-size: .8em; color: var(--primary-color); background: transparent;
+                       border: 1px solid var(--divider-color); border-radius: 14px; height: 28px; padding: 0 10px;
+                       cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .liste-kopf button ha-icon { --mdc-icon-size: 16px; }
+  .zf { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 6px; }
+  .zf span { display: inline-flex; align-items: center; gap: 4px; font-size: .82em; line-height: 1.2;
+             color: var(--secondary-text-color); border: 1px solid var(--divider-color); border-radius: 12px;
+             padding: 3px 9px; }
+  .zf ha-icon { --mdc-icon-size: 16px; }
+  ol.eintraege { list-style: none; margin: 0; padding: 0 0 6px; }
+  .eintrag { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px;
+             padding: 8px 16px; outline: none; }
+  .eintrag[data-schluessel] { cursor: pointer; }
+  .eintrag[data-schluessel]:hover { background: rgba(127, 127, 127, .08); }
+  .eintrag[data-schluessel]:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-color); }
+  .eintrag.gewaehlt { background: rgba(var(--rgb-primary-color, 3, 169, 244), .14) !important; }
+  .eintrag::before { content: ""; position: absolute; left: 35px; top: 0; bottom: 0; width: 2px;
+                     background: var(--divider-color); }
+  .eintrag:first-child::before { top: 28px; }
+  .eintrag:last-child::before { bottom: calc(100% - 28px); }
+  .eintrag:only-child::before { display: none; }
+  .eintrag.luecke::before { background: repeating-linear-gradient(to bottom, var(--divider-color) 0 4px,
+                                                                  transparent 4px 8px); }
+  .symbol { position: relative; z-index: 1; width: 36px; height: 36px; margin: 2px; box-sizing: border-box;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .symbol ha-icon { --mdc-icon-size: 20px; }
+  .symbol .ersatz { font-size: 1.1em; }
+  .besuch .symbol { background: #5f6368; color: #fff; }
+  .besuch.zuhause .symbol, .besuch.zone .symbol { background: #1a73e8; }
+  .besuch.bereich .symbol { background: #00897b; }
+  .besuch.unbekannt .symbol { background: #9e9e9e; }
+  .fahrt .symbol { background: var(--card-background-color, var(--ha-card-background, #fff));
+                   color: var(--primary-text-color); border: 2px solid var(--divider-color); }
+  .luecke .symbol { visibility: hidden; }
+  .text { min-width: 0; align-self: center; }
+  .text .t { font-weight: 500; color: var(--primary-text-color); line-height: 1.35; overflow-wrap: anywhere; }
+  .text .z, .text .u { font-size: .87em; color: var(--secondary-text-color); line-height: 1.4; }
+  .text .z { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .luecke .text .t { font-weight: 400; color: var(--secondary-text-color); font-style: italic; }
+  .text .jetzt { color: var(--primary-color); font-weight: 500; }
+  .unsicher .text .t { opacity: .75; }
+  .liste-info { padding: 10px 16px 16px; color: var(--secondary-text-color); font-size: .9em; }
+  .liste-info.fehler { color: var(--error-color, #db4437); }
+
+  /* Breite Karte: Liste rechts neben Karte und Diagramm, mit eigener Bildlaufleiste */
+  @container dk-karte (min-width: 820px) {
+    .koerper.mit-liste { grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 400px); }
+    .koerper.mit-liste > :not(.liste-zelle) { grid-column: 1; }
+    .koerper.mit-liste > .liste-zelle { grid-column: 2; grid-row: 1 / span 4; position: relative;
+                                        border-top: none; border-left: 1px solid var(--divider-color); }
+    .koerper.mit-liste > .liste-zelle > .liste { position: absolute; inset: 0; overflow-y: auto; }
+    .koerper.mit-liste .liste-kopf { position: sticky; top: 0; z-index: 2; }
+  }
 `;
 
 function dkZahl(n, stellen = 0) {
@@ -103,6 +186,23 @@ function dkGueltig(tag) {
 function dkLokalIso(ms) {
   const d = new Date(ms);
   return `${dkTag(d)}T${dkZwei(d.getHours())}:${dkZwei(d.getMinutes())}`;
+}
+
+/** Dauer in Minuten → „35 min“, „1 h 5 min“, „2 Tage 3 h“ */
+function dkDauer(minuten) {
+  const m = Math.max(0, Math.round(Number(minuten) || 0));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (h < 24) return r ? `${h} h ${r} min` : `${h} h`;
+  const t = Math.floor(h / 24);
+  return `${t} ${t === 1 ? "Tag" : "Tage"}${h % 24 ? ` ${h % 24} h` : ""}`;
+}
+
+/** Strecke wie bei Google: unter 10 km mit einer Nachkommastelle */
+function dkKm(km) {
+  const n = Number(km) || 0;
+  return `${dkZahl(n, n < 10 ? 1 : 0)} km`;
 }
 
 function dkMeter(a, b) {
@@ -149,6 +249,9 @@ class DawarichKarte extends HTMLElement {
     this._laedt = false;
     this._nochmal = false;
     this._einpassen = true;
+    this._zeitachse = null; // Antwort von dawarich_karte.zeitachse (Stationen)
+    this._auswahl = null; // gewählter Eintrag der Liste ("besuch:12", "fahrt:7")
+    this._auswahlZeigen = false; // Karte auf den gewählten Eintrag schwenken
   }
 
   static getStubConfig() {
@@ -167,6 +270,7 @@ class DawarichKarte extends HTMLElement {
         farbe: "#1e88e5",
         ha_farbe: "#9e9e9e",
         diagramm: true,
+        liste: true,
         aktualisieren: 300,
       },
       config
@@ -221,7 +325,7 @@ class DawarichKarte extends HTMLElement {
   }
 
   getCardSize() {
-    return 10;
+    return this._listeAktiv() ? 16 : 10;
   }
 
   getGridOptions() {
@@ -275,10 +379,13 @@ class DawarichKarte extends HTMLElement {
               <button type="button" class="pfeil" data-schritt="1" title="Einen Tag vor" aria-label="Einen Tag vor">${icon("mdi:chevron-right", "›")}</button>
             </div>
           </div>
-          <div class="kartenrahmen"><div class="hinweis">Karte wird geladen …</div></div>
-          <div class="zeile info"></div>
-          <div class="diagramm"></div>
-          <div class="legende"></div>
+          <div class="koerper">
+            <div class="kartenrahmen"><div class="hinweis">Karte wird geladen …</div></div>
+            <div class="zeile info"></div>
+            <div class="diagramm"></div>
+            <div class="legende"></div>
+            <div class="liste-zelle" hidden><div class="liste"></div></div>
+          </div>
         </ha-card>`;
       const r = this.shadowRoot;
       r.querySelectorAll(".pfeil").forEach((knopf) =>
@@ -297,6 +404,23 @@ class DawarichKarte extends HTMLElement {
       r.querySelector('[data-aktion="24h"]').addEventListener("click", () => {
         if (this._modus === "24h") this._tagWaehlen(dkHeute());
         else this._wechseln("24h", this._tag);
+      });
+      // Stationen: ein Tipp wählt einen Eintrag (noch einer oder „Ganzer Tag“ hebt die Wahl auf)
+      const liste = r.querySelector(".liste");
+      liste.addEventListener("click", (ev) => {
+        const knopf = ev.target.closest("[data-aktion]");
+        if (knopf && knopf.dataset.aktion === "ganzer-tag") {
+          this._waehlen(null);
+          return;
+        }
+        const zeile = ev.target.closest("[data-schluessel]");
+        if (zeile) this._waehlen(zeile.dataset.schluessel === this._auswahl ? null : zeile.dataset.schluessel);
+      });
+      liste.addEventListener("keydown", (ev) => {
+        const zeile = ev.target.closest("[data-schluessel]");
+        if (!zeile || (ev.key !== "Enter" && ev.key !== " ")) return;
+        ev.preventDefault();
+        this._waehlen(zeile.dataset.schluessel === this._auswahl ? null : zeile.dataset.schluessel);
       });
       this._karteEinbauen();
     }
@@ -334,10 +458,44 @@ class DawarichKarte extends HTMLElement {
     this._folgtHeute = modus === "tag" && tag === dkHeute();
     this._daten = null;
     this._haZeiten = null;
+    this._zeitachse = null;
+    this._auswahl = null;
+    this._auswahlZeigen = false;
     this._einpassen = true;
     this._navAktualisieren();
     this._zeichnen();
     this._laden();
+  }
+
+  /** Eintrag der Liste wählen (null = ganzer Tag) und die Karte dorthin schwenken. */
+  _waehlen(schluessel) {
+    this._auswahl = schluessel;
+    if (schluessel) this._auswahlZeigen = true;
+    else this._einpassen = true; // wieder den ganzen Weg zeigen
+    this._zeichnen();
+    // Steht die Liste unter der Karte, die Karte ins Bild holen
+    if (schluessel && this._karte && !this._nebeneinander()) {
+      try {
+        this._karte.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch (e) {
+        /* ältere Browser */
+      }
+    }
+  }
+
+  /** Steht die Liste rechts neben der Karte? */
+  _nebeneinander() {
+    const zelle = this.shadowRoot.querySelector(".liste-zelle");
+    const rahmen = this.shadowRoot.querySelector(".kartenrahmen");
+    if (!zelle || !rahmen || zelle.hidden) return false;
+    return zelle.getBoundingClientRect().left >= rahmen.getBoundingClientRect().right - 1;
+  }
+
+  /** Stationen anzeigen? (Option liste und Dienst dawarich_karte.zeitachse der Integration) */
+  _listeAktiv() {
+    if (!this._config || this._config.liste === false) return false;
+    const dienste = (this._hass && this._hass.services) || {};
+    return !!(dienste.dawarich_karte && dienste.dawarich_karte.zeitachse);
   }
 
   _titelText() {
@@ -405,6 +563,21 @@ class DawarichKarte extends HTMLElement {
     const dienst = this._dienst();
     const [domain, service] = dienst.split(".");
     const service_data = this._modus === "24h" ? { zeitraum: "24h" } : { zeitraum: "tag", datum: this._tag };
+    // Stationen (Besuche und Fahrten) gleichzeitig mit den Punkten holen
+    const zeitachseLaden = this._listeAktiv()
+      ? this._hass
+          .callWS({
+            type: "call_service",
+            domain: "dawarich_karte",
+            service: "zeitachse",
+            service_data,
+            return_response: true,
+          })
+          .then(
+            (a) => (a && a.response) || { ok: false, fehler: "Keine Antwort vom Dienst", eintraege: [] },
+            (err) => ({ ok: false, fehler: `Stationen: ${(err && err.message) || err}`, eintraege: [] })
+          )
+      : Promise.resolve(null);
     let daten;
     try {
       const antwort = await this._hass.callWS({
@@ -419,6 +592,7 @@ class DawarichKarte extends HTMLElement {
       daten = { ok: false, fehler: `Dienst ${dienst}: ${(err && err.message) || err}`, punkte: [] };
     }
     if (schluessel !== this._schluessel()) {
+      await zeitachseLaden;
       this._laedt = false;
       this._laden();
       return;
@@ -455,11 +629,13 @@ class DawarichKarte extends HTMLElement {
         haFehler = (err && err.message) || String(err);
       }
     }
+    const zeitachse = await zeitachseLaden;
     this._laedt = false;
     if (schluessel === this._schluessel()) {
       this._daten = daten;
       this._haZeiten = haZeiten;
       this._haFehler = haFehler;
+      this._zeitachse = zeitachse;
       if (this._karte) this._karte.entities = this._kartenEntitaeten();
       this._zeichnen();
     }
@@ -514,22 +690,17 @@ class DawarichKarte extends HTMLElement {
     // Karte
     if (this._karte) {
       const gezeigt = this._ausduennen(punkte);
-      const mitWochentag = this._modus === "24h";
-      const pfad = {
-        // timestamp für aktuelle HA-Versionen, tooltip für ältere ha-map
-        points: gezeigt.map((p) => {
-          const t = new Date(p[2] * 1000);
-          const zeit = mitWochentag
-            ? t.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })
-            : dkUhr(t.getTime());
-          return { point: [p[0], p[1]], timestamp: t, tooltip: `Dawarich<br>${zeit} Uhr` };
-        }),
-        color: this._config.farbe,
-        name: "Dawarich",
-        fullDatetime: mitWochentag,
-      };
-      if (gezeigt.length >= 3) pfad.gradualOpacity = 0.65;
-      this._karte.paths = gezeigt.length ? [pfad] : [];
+      const gewaehlt = this._gewaehlterEintrag();
+      const pfade = [];
+      if (gezeigt.length) pfade.push(this._pfad(gezeigt, gewaehlt ? DK_GRAU : this._config.farbe, "Dawarich", 0.65));
+      // Gewählter Eintrag der Liste: seine Punkte obendrauf in der Farbe des Wegs
+      let auswahlPunkte = [];
+      if (gewaehlt) {
+        auswahlPunkte = this._punkteVon(gewaehlt, punkte);
+        const duenn = this._ausduennen(auswahlPunkte);
+        if (duenn.length) pfade.push(this._pfad(duenn, this._config.farbe, this._eintragName(gewaehlt), 0));
+      }
+      this._karte.paths = pfade;
       if (this._leer) {
         if (d === null) {
           this._leer.textContent = "Lade Punkte aus Dawarich …";
@@ -546,7 +717,11 @@ class DawarichKarte extends HTMLElement {
           this._leer.hidden = true;
         }
       }
-      if (d !== null && this._einpassen) {
+      if (gewaehlt && this._auswahlZeigen) {
+        this._auswahlZeigen = false;
+        this._einpassen = false;
+        this._karteAufEintrag(gewaehlt, auswahlPunkte);
+      } else if (d !== null && this._einpassen) {
         this._einpassen = false;
         this._karteEinpassen(gezeigt, live);
       }
@@ -559,9 +734,10 @@ class DawarichKarte extends HTMLElement {
       info.innerHTML = `<span class="fehler">${this._text(d.fehler || "Abfrage fehlgeschlagen")}</span>`;
     } else {
       const teile = [`<span><b>${dkZahl(punkte.length)}</b> Punkte</span>`];
+      const listeKm = this._zeitachse && this._zeitachse.ok !== false && this._listeAktiv();
       if (punkte.length > 1) {
         const km = this._strecke(punkte) / 1000;
-        teile.push(`<span>≈ <b>${dkZahl(km, km < 10 ? 1 : 0)}</b> km</span>`);
+        if (!listeKm) teile.push(`<span>≈ <b>${dkZahl(km, km < 10 ? 1 : 0)}</b> km</span>`);
         teile.push(`<span>${dkUhr(punkte[0][2] * 1000)}–${dkUhr(punkte[punkte.length - 1][2] * 1000)} Uhr</span>`);
       } else if (punkte.length === 1) {
         teile.push(`<span>um ${dkUhr(punkte[0][2] * 1000)} Uhr</span>`);
@@ -593,6 +769,187 @@ class DawarichKarte extends HTMLElement {
     }
 
     this._diagramm(punkte);
+    this._listeZeichnen();
+  }
+
+  /** Weg für ha-map (timestamp für aktuelle HA-Versionen, tooltip für ältere) */
+  _pfad(punkte, farbe, name, verlauf) {
+    const mitWochentag = this._modus === "24h";
+    const pfad = {
+      points: punkte.map((p) => {
+        const t = new Date(p[2] * 1000);
+        const zeit = mitWochentag
+          ? t.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })
+          : dkUhr(t.getTime());
+        return { point: [p[0], p[1]], timestamp: t, tooltip: `${this._text(name)}<br>${zeit} Uhr` };
+      }),
+      color: farbe,
+      name,
+      fullDatetime: mitWochentag,
+    };
+    if (verlauf && punkte.length >= 3) pfad.gradualOpacity = verlauf;
+    return pfad;
+  }
+
+  // ---------------------------------------------------------------- Stationen
+
+  _schluesselVon(e, i) {
+    if (!e || e.art === "luecke") return null;
+    return `${e.art}:${e.id !== null && e.id !== undefined ? e.id : `nr${i}`}`;
+  }
+
+  _gewaehlterEintrag() {
+    const z = this._zeitachse;
+    if (!this._auswahl || !z || !Array.isArray(z.eintraege)) return null;
+    const i = z.eintraege.findIndex((e, nr) => this._schluesselVon(e, nr) === this._auswahl);
+    if (i < 0) {
+      this._auswahl = null; // nach dem Nachladen nicht mehr da
+      return null;
+    }
+    return z.eintraege[i];
+  }
+
+  _eintragName(e) {
+    if (e.art === "fahrt") return (DK_MODI[e.modus] || DK_MODI.unknown).name;
+    return e.titel || "Ort";
+  }
+
+  /** Punkte eines Eintrags: Besuch genau in seiner Zeit, Fahrt mit einer Minute Rand (Anschluss an die Orte) */
+  _punkteVon(e, punkte) {
+    const rand = e.art === "fahrt" ? 60 : 0;
+    const von = new Date(e.von).getTime() / 1000 - rand;
+    const bis = (e.laeuft ? Date.now() : new Date(e.bis).getTime()) / 1000 + rand;
+    return punkte.filter((p) => p[2] >= von && p[2] <= bis);
+  }
+
+  _icon(name, ersatz) {
+    return customElements.get("ha-icon")
+      ? `<ha-icon icon="${this._text(name)}"></ha-icon>`
+      : `<span class="ersatz">${ersatz}</span>`;
+  }
+
+  /** Uhrzeit, an einem anderen Tag mit „gestern“, Wochentag oder Datum davor */
+  _zeitText(iso, bezugTag) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "–";
+    const uhr = dkUhr(d.getTime());
+    const tag = dkTag(d);
+    if (!bezugTag || tag === bezugTag) return uhr;
+    const [j, m, t] = bezugTag.split("-").map(Number);
+    const abstand = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(j, m - 1, t)) / 86400000);
+    if (abstand === -1 && bezugTag === dkHeute()) return `gestern ${uhr}`;
+    if (Math.abs(abstand) < 7) return `${d.toLocaleDateString("de-DE", { weekday: "short" })} ${uhr}`;
+    return `${d.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" })} ${uhr}`;
+  }
+
+  _besuchZeit(e, bezug) {
+    const von = this._zeitText(e.von, bezug);
+    const bis = this._zeitText(e.bis, bezug);
+    if (e.laeuft) {
+      const minuten = (Date.now() - new Date(e.von).getTime()) / 60000;
+      return `seit ${von} · ${dkDauer(minuten)} · <span class="jetzt">jetzt hier</span>`;
+    }
+    if (e.vorher && e.nachher) return `den ganzen Tag (${von} – ${bis})`;
+    if (e.vorher) return `bis ${bis} · seit ${von}`;
+    if (e.nachher) return `ab ${von} · bis ${bis}`;
+    return `${von} – ${bis} · ${dkDauer(e.dauer_min)}${e.unsicher ? " · unsicher" : ""}`;
+  }
+
+  _eintragHtml(e, i) {
+    const schluessel = this._schluesselVon(e, i);
+    const bezug = this._modus === "24h" ? dkHeute() : this._tag;
+    const gewaehlt = !!schluessel && schluessel === this._auswahl;
+    const attr = schluessel
+      ? ` data-schluessel="${this._text(schluessel)}" tabindex="0" role="button" aria-pressed="${gewaehlt}"`
+      : "";
+    const spanne = `${this._zeitText(e.von, bezug)} – ${this._zeitText(e.bis, bezug)}`;
+    if (e.art === "luecke") {
+      return `<li class="eintrag luecke"><div class="symbol"></div><div class="text">
+        <div class="t">Keine Daten · ${dkDauer(e.dauer_min)}</div><div class="u">${spanne}</div></div></li>`;
+    }
+    if (e.art === "fahrt") {
+      const modus = DK_MODI[e.modus] || DK_MODI.unknown;
+      const teile = [];
+      if (Number(e.km) > 0) teile.push(dkKm(e.km));
+      let dauer = dkDauer(e.dauer_min);
+      if (Number(e.bewegt_min) > 0 && e.bewegt_min < 0.8 * e.dauer_min) dauer += `, davon ${dkDauer(e.bewegt_min)} in Bewegung`;
+      teile.push(dauer, spanne);
+      return `<li class="eintrag fahrt${gewaehlt ? " gewaehlt" : ""}"${attr}>
+        <div class="symbol">${this._icon(modus.icon, "•")}</div>
+        <div class="text"><div class="t">${modus.name}</div><div class="u">${teile.join(" · ")}</div></div></li>`;
+    }
+    const klassen = ["eintrag", "besuch", ["zuhause", "zone", "bereich", "ort", "unbekannt"].includes(e.ort_art) ? e.ort_art : "ort"];
+    if (e.unsicher) klassen.push("unsicher");
+    if (gewaehlt) klassen.push("gewaehlt");
+    const zusatz = e.zusatz ? `<div class="z" title="${this._text(e.zusatz)}">${this._text(e.zusatz)}</div>` : "";
+    return `<li class="${klassen.join(" ")}"${attr}>
+      <div class="symbol">${this._icon(e.symbol || "mdi:map-marker", "●")}</div>
+      <div class="text"><div class="t">${this._text(e.titel || "Unbekannter Ort")}</div>${zusatz}
+        <div class="u">${this._besuchZeit(e, bezug)}</div></div></li>`;
+  }
+
+  /** Kopfzeile wie bei Google: Strecke und Fahrzeit (mit Verkehrsmittel), Zahl der Besuche */
+  _zusammenfassungHtml(z) {
+    const teile = [];
+    const modi = Object.entries(z.modi || {});
+    const km = Number(z.km) || 0;
+    if (km > 0 || Number(z.fahrzeit_min) > 0) {
+      // Ein Verkehrsmittel (der Rest ohne erkanntes Verkehrsmittel): dessen Symbol vorne, sonst je Verkehrsmittel
+      const einModus = modi.length === 1 && modi[0][1] >= 0.8 * km;
+      const icon = einModus ? (DK_MODI[modi[0][0]] || DK_MODI.unknown).icon : "mdi:map-marker-distance";
+      teile.push(`<span>${this._icon(icon, "")}${dkKm(km)} · ${dkDauer(z.fahrzeit_min)}</span>`);
+      if (modi.length > 1) {
+        for (const [m, wert] of modi.slice(0, 3)) {
+          const modus = DK_MODI[m] || DK_MODI.unknown;
+          teile.push(`<span title="${modus.name}">${this._icon(modus.icon, "")}${dkKm(wert)}</span>`);
+        }
+      }
+    }
+    const n = Number(z.besuche) || 0;
+    if (n) teile.push(`<span>${this._icon("mdi:map-marker", "")}${n} ${n === 1 ? "Besuch" : "Besuche"}</span>`);
+    return teile.join("");
+  }
+
+  _listeZeichnen() {
+    const r = this.shadowRoot;
+    const zelle = r.querySelector(".liste-zelle");
+    const liste = r.querySelector(".liste");
+    const aktiv = this._listeAktiv();
+    zelle.hidden = !aktiv;
+    r.querySelector(".koerper").classList.toggle("mit-liste", aktiv);
+    if (!aktiv) {
+      liste.innerHTML = "";
+      return;
+    }
+    const z = this._zeitachse;
+    const kopf = [`<span class="ueberschrift">Stationen</span>`];
+    if (this._auswahl) {
+      kopf.push(`<button type="button" data-aktion="ganzer-tag">${this._icon("mdi:arrow-expand-all", "")}${this._modus === "24h" ? "Alles zeigen" : "Ganzer Tag"}</button>`);
+    }
+    const teile = [`<div class="liste-kopf">${kopf.join("")}</div>`];
+    if (z === null) {
+      teile.push(`<div class="liste-info">Lade Stationen …</div>`);
+    } else if (z.ok === false) {
+      teile.push(`<div class="liste-info fehler">${this._text(z.fehler || "Stationen nicht abrufbar")}</div>`);
+    } else {
+      const eintraege = Array.isArray(z.eintraege) ? z.eintraege : [];
+      const zf = this._zusammenfassungHtml(z.zusammenfassung || {});
+      if (zf) teile.push(`<div class="zf">${zf}</div>`);
+      if (eintraege.length) {
+        teile.push(`<ol class="eintraege">${eintraege.map((e, i) => this._eintragHtml(e, i)).join("")}</ol>`);
+      } else {
+        const mitPunkten = this._daten && Array.isArray(this._daten.punkte) && this._daten.punkte.length > 0;
+        teile.push(
+          `<div class="liste-info">${
+            mitPunkten
+              ? `Dawarich hat hier noch keine Orte und Fahrten erkannt${this._live() ? " – das dauert nach jedem Halt ein paar Minuten." : "."}`
+              : "Keine Stationen."
+          }</div>`
+        );
+      }
+      if (z.hinweis) teile.push(`<div class="liste-info">${this._text(z.hinweis)}</div>`);
+    }
+    liste.innerHTML = teile.join("");
   }
 
   /**
@@ -604,12 +961,24 @@ class DawarichKarte extends HTMLElement {
    * HA-Versionen: direkt über die Leaflet-Karte.
    */
   _karteEinpassen(punkte, mitAktuell) {
-    const karte = this._karte;
     const liste = punkte.map((p) => [p[0], p[1]]);
     const st = this._hass && this._hass.states[this._entity()];
     if (mitAktuell && st && typeof st.attributes.latitude === "number" && typeof st.attributes.longitude === "number") {
       liste.push([st.attributes.latitude, st.attributes.longitude]);
     }
+    this._karteZeigen(liste, DK_ZOOM_NAH, false);
+  }
+
+  /** Karte auf einen gewählten Eintrag der Liste: Fahrt mit ihrem Weg, Ort mit seinen Punkten (oder seiner Lage). */
+  _karteAufEintrag(e, punkte) {
+    const liste = punkte.map((p) => [p[0], p[1]]);
+    if (e.art === "besuch" && typeof e.lat === "number" && typeof e.lon === "number") liste.push([e.lat, e.lon]);
+    this._karteZeigen(liste, e.art === "besuch" ? DK_ZOOM_ORT : DK_ZOOM_NAH + 1, true);
+  }
+
+  /** Karte auf die Orte einpassen (höchstens bis zoomNah); fliegen = mit Schwenk zum Ziel */
+  _karteZeigen(liste, zoomNah, fliegen) {
+    const karte = this._karte;
     if (!karte || !liste.length) return;
     let s = [90, 180];
     let n = [-90, -180];
@@ -623,12 +992,13 @@ class DawarichKarte extends HTMLElement {
     if (typeof karte.fitBounds === "function" && typeof karte.getView === "function") {
       const einpassen = () => {
         try {
-          if (nurEinOrt) karte.setView(mitte, DK_ZOOM_NAH);
+          if (nurEinOrt) karte.setView(mitte, zoomNah);
           else
             karte.fitBounds([s, n], {
-              zoom: DK_ZOOM_NAH,
+              zoom: zoomNah,
               pad: 0.1,
               padding: { top: DK_RAND_PX, right: DK_RAND_PX, bottom: DK_RAND_PX, left: DK_RAND_PX },
+              fly: fliegen,
             });
         } catch (e) {
           /* Karte nicht bereit – dann eben ohne Einpassen */
@@ -652,12 +1022,13 @@ class DawarichKarte extends HTMLElement {
       // kurz warten, falls ha-map nach dem Laden selbst noch einpasst
       setTimeout(() => {
         try {
-          if (nurEinOrt) lm.setView(mitte, DK_ZOOM_NAH);
-          else lm.fitBounds([s, n], { padding: [DK_RAND_PX, DK_RAND_PX], maxZoom: DK_ZOOM_NAH });
+          if (nurEinOrt) lm.setView(mitte, zoomNah, { animate: fliegen });
+          else if (fliegen && lm.flyToBounds) lm.flyToBounds([s, n], { padding: [DK_RAND_PX, DK_RAND_PX], maxZoom: zoomNah });
+          else lm.fitBounds([s, n], { padding: [DK_RAND_PX, DK_RAND_PX], maxZoom: zoomNah });
         } catch (e) {
           /* Karte noch nicht bereit – dann eben ohne Einpassen */
         }
-      }, 350);
+      }, fliegen ? 0 : 350);
     };
     los();
   }
@@ -773,8 +1144,9 @@ if (!customElements.get("dawarich-karte")) {
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "dawarich-karte",
-    name: "Dawarich-Karte",
-    description: "Weg aus Dawarich je Tag (mit Tageswechsel und Datumsauswahl) oder 24 Stunden, mit Vergleich HA → Dawarich je Stunde",
+    name: "peBs Dawarich-Karte",
+    description:
+      "Weg aus Dawarich je Tag (mit Tageswechsel und Datumsauswahl) oder 24 Stunden, mit Vergleich HA → Dawarich je Stunde und den Stationen des Tages (Orte und Fahrten)",
     preview: false,
   });
   console.info(`%c DAWARICH-KARTE %c ${DAWARICH_KARTE_VERSION} `, "background:#1e88e5;color:#fff", "");

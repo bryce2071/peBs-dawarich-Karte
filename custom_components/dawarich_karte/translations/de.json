@@ -72,6 +72,24 @@
     "pruefen": {
       "name": "Jetzt prüfen",
       "description": "Prüft Handy → HA → Dawarich und aktualisiert die Prüf-Sensoren (läuft sonst alle 5 Minuten)."
+    },
+    "zeitachse": {
+      "name": "Zeitachse abrufen",
+      "description": "Liefert die Besuche und Fahrten aus Dawarich für einen Tag (ohne Datum: heute) oder die letzten 24 Stunden – wie die Tagesansicht der Google-Zeitachse (für die Dawarich-Karte).",
+      "fields": {
+        "zeitraum": {
+          "name": "Zeitraum",
+          "description": "tag (ein Kalendertag) oder 24h (die letzten 24 Stunden)."
+        },
+        "datum": {
+          "name": "Datum",
+          "description": "Tag im Format JJJJ-MM-TT (nur bei tag; ohne Angabe heute)."
+        },
+        "rohdaten": {
+          "name": "Rohdaten",
+          "description": "Zusätzlich die Antworten von Dawarich unverändert liefern (zur Fehlersuche)."
+        }
+      }
     }
   }
 }

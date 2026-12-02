@@ -14,7 +14,7 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import MAX_SEITEN, PRO_SEITE, ZEITLIMIT_HEALTH_S, ZEITLIMIT_PUNKTE_S
+from .const import MAX_SEITEN, PRO_SEITE, ZEITLIMIT_HEALTH_S, ZEITLIMIT_PUNKTE_S, ZEITLIMIT_ZEITACHSE_S
 from .logik import Sammler
 
 
@@ -116,3 +116,37 @@ async def punkte_holen(
             seiten = 1
         seite += 1
     return sammler.ergebnis(reihenfolge, gesamt)
+
+
+async def _json_holen(hass: HomeAssistant, zugang: dict[str, Any], pfad: str, params: dict[str, str]) -> dict[str, Any]:
+    """GET mit API-Schlüssel → {"daten", "status", "fehler"} (Fehler stehen im Ergebnis, nie als Ausnahme)."""
+    kopf = {"Accept": "application/json", "Authorization": "Bearer " + str(zugang.get("key") or "")}
+    try:
+        async with _sitzung(hass, zugang).get(
+            zugang["url"] + pfad,
+            params=params,
+            headers=kopf,
+            timeout=aiohttp.ClientTimeout(total=ZEITLIMIT_ZEITACHSE_S),
+        ) as antwort:
+            status = antwort.status
+            if status != 200:
+                return {"daten": None, "status": status, "fehler": "HTTP " + str(status)}
+            try:
+                daten = await antwort.json(content_type=None)
+            except ValueError:
+                return {"daten": None, "status": status, "fehler": "Antwort ist kein JSON"}
+    except Exception as err:  # noqa: BLE001
+        return {"daten": None, "status": None, "fehler": _fehler(err)}
+    return {"daten": daten, "status": status, "fehler": None}
+
+
+async def zeitachse_holen(hass: HomeAssistant, zugang: dict[str, Any], von_iso: str, bis_iso: str) -> dict[str, Any]:
+    """GET /api/v1/timeline → {"days": [{date, summary, entries: [Besuche und Fahrten], …}]} (Entfernungen in km)."""
+    return await _json_holen(
+        hass, zugang, "/api/v1/timeline", {"start_at": von_iso, "end_at": bis_iso, "distance_unit": "km"}
+    )
+
+
+async def besuche_holen(hass: HomeAssistant, zugang: dict[str, Any], von_iso: str, bis_iso: str) -> dict[str, Any]:
+    """GET /api/v1/visits → Besuche, die im Zeitraum beginnen – mit Adresse des Orts (place.address)."""
+    return await _json_holen(hass, zugang, "/api/v1/visits", {"start_at": von_iso, "end_at": bis_iso})

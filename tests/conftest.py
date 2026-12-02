@@ -54,6 +54,11 @@ class DawarichServer:
         self.erreichbar = True
         self.status_punkte = 200
         self.version = "1.23.0"
+        # /api/v1/timeline (Tage mit Besuchen und Fahrten) und /api/v1/visits (Besuche mit Adresse)
+        self.tage: list[dict[str, Any]] = []
+        self.besuche: list[dict[str, Any]] = []
+        self.status_zeitachse = 200
+        self.status_besuche = 200
 
     def punkt(self, wann: datetime, quelle: str = "Dawarich", lat: float = HEIM[0], lon: float = HEIM[1]) -> None:
         self.punkte.append(
@@ -88,6 +93,19 @@ class DawarichServer:
             seite = int(params["page"])
             seiten = max(1, -(-len(treffer) // pro))
             return (200, json.dumps(treffer[(seite - 1) * pro : seite * pro]), {"X-Total-Pages": str(seiten)})
+        if pfad in ("/api/v1/timeline", "/api/v1/visits"):
+            if headers.get("Authorization") != "Bearer " + API_SCHLUESSEL:
+                return (401, '{"error": "unauthorized"}', {})
+            if pfad == "/api/v1/timeline":
+                if self.status_zeitachse != 200:
+                    return (self.status_zeitachse, "{}", {})
+                return (200, json.dumps({"days": self.tage}), {})
+            if self.status_besuche != 200:
+                return (self.status_besuche, "{}", {})
+            von = datetime.fromisoformat(params["start_at"])
+            bis = datetime.fromisoformat(params["end_at"])
+            treffer = [b for b in self.besuche if von <= datetime.fromisoformat(b["started_at"]) <= bis]
+            return (200, json.dumps(treffer), {})
         return (404, "{}", {})
 
 
