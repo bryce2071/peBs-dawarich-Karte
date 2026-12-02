@@ -569,6 +569,34 @@ def ort_aus_umgebung(daten: Any, lat: float, lon: float) -> dict[str, Any] | Non
     return None
 
 
+def umgebung_protokoll(lat: float, lon: float, antwort: dict[str, Any], ort: dict[str, Any] | None) -> dict[str, Any]:
+    """Kurzfassung einer Abfrage der Umgebung (rohdaten): was Dawarich geliefert hat und was daraus wurde."""
+    daten = antwort.get("daten")
+    orte = daten.get("places") if isinstance(daten, dict) else daten
+    kurz = []
+    for o in orte if isinstance(orte, list) else []:
+        if not isinstance(o, dict):
+            continue
+        o_lat, o_lon = _zahl(o.get("latitude")), _zahl(o.get("longitude"))
+        kurz.append(
+            {
+                "name": o.get("name"),
+                "art": f"{o.get('osm_key')}={o.get('osm_value')}",
+                "strasse": " ".join(t for t in (_text(o.get("street")), _text(o.get("housenumber"))) if t),
+                "abstand_m": round(abstand_m(lat, lon, o_lat, o_lon))
+                if o_lat is not None and o_lon is not None
+                else None,
+            }
+        )
+    return {
+        "ort": [round(lat, 5), round(lon, 5)],
+        "status": antwort.get("status"),
+        "fehler": antwort.get("fehler"),
+        "orte": kurz[:5],
+        "ergebnis": ort["titel"] if ort else None,
+    }
+
+
 def _besuch(
     e: dict[str, Any],
     start: datetime,
