@@ -25,7 +25,7 @@
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
  *   liste: true            # Stationen anzeigen (Standard)
  */
-const DAWARICH_KARTE_VERSION = "1.4.1";
+const DAWARICH_KARTE_VERSION = "1.4.2";
 
 // So nah zoomt das Einpassen höchstens – auch an einem Tag an nur einem Ort bleibt die Umgebung zu sehen
 const DK_ZOOM_NAH = 15;
