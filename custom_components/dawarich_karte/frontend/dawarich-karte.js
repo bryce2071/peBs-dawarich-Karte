@@ -25,7 +25,7 @@
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
  *   liste: true            # Stationen anzeigen (Standard)
  */
-const DAWARICH_KARTE_VERSION = "1.4.2";
+const DAWARICH_KARTE_VERSION = "1.5.0";
 
 // So nah zoomt das Einpassen höchstens – auch an einem Tag an nur einem Ort bleibt die Umgebung zu sehen
 const DK_ZOOM_NAH = 15;
@@ -94,6 +94,19 @@ const DK_STIL = `
 
   /* Stationen (Orte und Fahrten) */
   .liste-zelle { border-top: 1px solid var(--divider-color); }
+  .hilfen { display: flex; flex-direction: column; gap: 8px; }
+  .liste-hilfe { padding: 6px 16px 2px; }
+  details.pebs-hilfe { border: 1px dashed var(--divider-color); border-radius: 10px; padding: 6px 10px; }
+  details.pebs-hilfe > summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center;
+    color: var(--primary-color); font-size: .9em; font-weight: 500; }
+  details.pebs-hilfe > summary::-webkit-details-marker { display: none; }
+  details.pebs-hilfe > summary ha-icon { --mdc-icon-size: 18px; flex: none; }
+  details.pebs-hilfe .pebs-hilfe-pfeil { margin-left: auto; display: inline-flex; transition: transform .2s; }
+  details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform: rotate(180deg); }
+  .pebs-hilfe-text { font-size: .88em; line-height: 1.45; padding-top: 6px; color: var(--primary-text-color); }
+  .pebs-hilfe-text ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+  .pebs-hilfe-text p { margin: 6px 0 0; }
+  .pebs-hilfe-text b { font-weight: 500; }
   .liste-kopf { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 16px 2px; min-height: 28px;
                 background: var(--card-background-color, var(--ha-card-background, #fff)); }
   .liste-kopf .ueberschrift { font-weight: 500; color: var(--primary-text-color); margin-right: auto; }
@@ -380,6 +393,7 @@ class DawarichKarte extends HTMLElement {
               <input type="date" class="datum" aria-label="Tag wählen">
               <button type="button" class="pfeil" data-schritt="1" title="Einen Tag vor" aria-label="Einen Tag vor">${icon("mdi:chevron-right", "›")}</button>
             </div>
+            <div class="hilfen">${this._hilfeAllgemein()}${this._hilfeKarte()}</div>
           </div>
           <div class="koerper">
             <div class="kartenrahmen"><div class="hinweis">Karte wird geladen …</div></div>
@@ -824,6 +838,51 @@ class DawarichKarte extends HTMLElement {
     return punkte.filter((p) => p[2] >= von && p[2] <= bis);
   }
 
+  /* Zugeklappte Erklärung; ob offen oder zu, bleibt beim Neuzeichnen erhalten. Leere Punkte (false, "") fallen weg. */
+  _hilfe(key, titel, punkte, nachsatz = "") {
+    if (!this._hilfeOffen) {
+      this._hilfeOffen = new Set();
+      const wurzel = this.shadowRoot || this;
+      // Der Klick merkt den neuen Zustand sofort (falls gleich neu gezeichnet wird), „toggle“ gleicht danach ab.
+      wurzel.addEventListener("click", (ev) => {
+        const d = ev.target.closest ? ev.target.closest("summary")?.parentElement : null;
+        if (d?.dataset?.hilfe) { if (d.open) this._hilfeOffen.delete(d.dataset.hilfe); else this._hilfeOffen.add(d.dataset.hilfe); }
+      }, true);
+      wurzel.addEventListener("toggle", (ev) => {
+        const d = ev.target;
+        if (d?.dataset?.hilfe) { if (d.open) this._hilfeOffen.add(d.dataset.hilfe); else this._hilfeOffen.delete(d.dataset.hilfe); }
+      }, true);
+    }
+    return `<details class="pebs-hilfe" data-hilfe="${key}"${this._hilfeOffen.has(key) ? " open" : ""}><summary>${this._icon("mdi:help-circle-outline", "?")}<span>${titel}</span><span class="pebs-hilfe-pfeil">${this._icon("mdi:chevron-down", "▾")}</span></summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
+  }
+
+  _hilfeAllgemein() {
+    return this._hilfe("allgemein", "Wichtig zu wissen", [
+      "Die Karte zeigt den Weg, den <b>Dawarich</b> gespeichert hat. Die Positionen kommen vom Handy über Home Assistant: Die Dawarich-Integration schickt jede neue Position weiter.",
+      "Das Tracking in der Dawarich-App bleibt aus – sonst kommt jede Position doppelt an. Die Zeile unter der Karte zeigt dann rot mehrere Quellen, und die Prüfung meldet es.",
+      "Alle 5 Minuten prüft die Integration den ganzen Weg: kommt das Handy bei Home Assistant an (letzte Position höchstens 45 Minuten alt), ist GPS genau genug (bis 100 m), klappt die Übertragung, ist Dawarich erreichbar und sind die Punkte dort gespeichert. Das Ergebnis steht im Sensor „Dawarich Prüfung“ und je Prüfung in einem Problem-Sensor.",
+      "Adresse und API-Schlüssel von Dawarich liest die Integration aus der Dawarich-Integration – sie werden nirgends gespeichert oder angezeigt.",
+    ]);
+  }
+
+  _hilfeKarte() {
+    return this._hilfe("karte", "So funktioniert's", [
+      "Mit ‹ › oder dem Datum blätterst du durch die Tage, „Heute“ springt zurück, „24 Std.“ zeigt die letzten 24 Stunden samt aktueller Position.",
+      "Die Zeile unter der Karte nennt Punkte, Strecke und Uhrzeiten; „In Dawarich öffnen“ zeigt denselben Zeitraum in Dawarich.",
+      "Das Säulendiagramm vergleicht je Stunde, was Home Assistant weitergegeben hat, mit dem, was in Dawarich angekommen ist. Rote Stunden haben Lücken – dort fehlen Positionen. Den Verlauf von Home Assistant gibt es nur für die letzten Tage.",
+    ]);
+  }
+
+  _hilfeStationen() {
+    return this._hilfe("stationen", "So funktioniert's", [
+      "Orte und Fahrten des Tages wie in der Google-Zeitachse. Dawarich erkennt sie selbst, einige Minuten nach jedem Halt.",
+      "Orte heißen wie die Zone in Home Assistant (die Heimzone als „Zuhause“), sonst wie in Dawarich. Ohne Namen sucht die Integration ein Ziel in höchstens 75 m oder die Adresse – das steht dann als „Ort vermutet“ da. „unsicher“: Dawarich ist sich bei dem Halt nicht sicher.",
+      "Fahrten mit Verkehrsmittel, Strecke und Dauer. Ein „Fußweg“ über 10 km/h oder eine „Radfahrt“ über 35 km/h zählt als Autofahrt, Fahrten unter 100 m fallen weg. „Keine Daten“ ist eine Lücke ab 45 Minuten.",
+      "Antippen hebt einen Eintrag auf der Karte hervor; noch einmal antippen oder „Ganzer Tag“ zeigt wieder alles.",
+      "Ist ein Ort falsch oder fehlt eine Fahrt, korrigierst du das in Dawarich in der Zeitleiste auf der Karte.",
+    ]);
+  }
+
   _icon(name, ersatz) {
     return customElements.get("ha-icon")
       ? `<ha-icon icon="${this._text(name)}"></ha-icon>`
@@ -930,7 +989,7 @@ class DawarichKarte extends HTMLElement {
     if (this._auswahl) {
       kopf.push(`<button type="button" data-aktion="ganzer-tag">${this._icon("mdi:arrow-expand-all", "")}${this._modus === "24h" ? "Alles zeigen" : "Ganzer Tag"}</button>`);
     }
-    const teile = [`<div class="liste-kopf">${kopf.join("")}</div>`];
+    const teile = [`<div class="liste-kopf">${kopf.join("")}</div>`, `<div class="liste-hilfe">${this._hilfeStationen()}</div>`];
     if (z === null) {
       teile.push(`<div class="liste-info">Lade Stationen …</div>`);
     } else if (z.ok === false) {
