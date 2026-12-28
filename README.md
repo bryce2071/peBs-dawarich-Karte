@@ -24,7 +24,7 @@ Dawarich. Requires the Dawarich integration. German user interface.*
 ## Installation
 
 1. **Einstellungen → Marketplace → ⋮ → Benutzerdefinierte Repositories** und
-   `https://github.com/bryce2071/peBs-dawarich-Karte` als **Integration** hinzufügen.
+   `https://github.com/bryce2071/peBs-ha-dawarich` als **Integration** hinzufügen.
 2. „Dawarich-Karte und Prüfung“ installieren und Home Assistant neu starten.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Dawarich-Karte und Prüfung**: Handy (Tracker),
    optional Akkustand des Handys und den Sender-Sensor der Dawarich-Integration wählen (Vorschläge kommen aus der

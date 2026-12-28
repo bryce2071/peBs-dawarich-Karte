@@ -5,11 +5,11 @@
   "codeowners": ["@bryce2071"],
   "config_flow": true,
   "dependencies": ["frontend", "http"],
-  "documentation": "https://github.com/bryce2071/peBs-dawarich-Karte",
+  "documentation": "https://github.com/bryce2071/peBs-ha-dawarich",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/bryce2071/peBs-dawarich-Karte/issues",
+  "issue_tracker": "https://github.com/bryce2071/peBs-ha-dawarich/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.7.2"
+  "version": "1.7.3"
 }
