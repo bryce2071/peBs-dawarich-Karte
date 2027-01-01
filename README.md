@@ -11,6 +11,8 @@ bars comparing positions sent by Home Assistant with points stored in Dawarich),
 like Google Timeline, and checks every 5 minutes whether positions get from the phone via Home Assistant into
 Dawarich. Requires the Dawarich integration. German user interface.*
 
+Alle Einstellungen der Karte lassen sich ab 1.9.0 im Karten-Editor von Home Assistant in Feldern ändern.
+
 ## Voraussetzungen
 
 - Home Assistant 2025.1 oder neuer.

@@ -25,7 +25,7 @@
  *   entity: device_tracker.mein_handy   # optional, sonst der Tracker aus der Integration
  *   liste: true            # Stationen anzeigen (Standard)
  */
-const DAWARICH_KARTE_VERSION = "1.8.1";
+const DAWARICH_KARTE_VERSION = "1.9.0";
 
 // So nah zoomt das Einpassen höchstens – auch an einem Tag an nur einem Ort bleibt die Umgebung zu sehen
 const DK_ZOOM_NAH = 15;
@@ -1281,7 +1281,84 @@ class PebsLeiste {
 }
 // ------------------------------------------------------------------ Ende „Fragezeichen und Zahnrad“
 
+// ------------------------------------------------------------------ Felder im Karten-Editor (gleich in allen peBs-Karten)
+// Macht alle Einstellungen einer Karte im Editor von Home Assistant als Felder änderbar, ohne Code. Karten geben
+// PebsFelder.form([...]) in getConfigForm() zurück, Zeilen einer Entitäten-Karte PebsFelder.element([...]) in getConfigElement()
+// (dort kennt Home Assistant getConfigForm nicht). Lange Listen immer ans Ende, Überschriften und Farben nach oben.
+// Keine Listen in Listen: Home Assistant öffnet je Eintrag ein Fenster, ein zweites darin geht nicht zuverlässig.
+class PebsFelder {
+  static feld(name, label, selector, hilfe = "", mehr = {}) { return { name, label, selector, hilfe, ...mehr }; }
+  static text(name, label, hilfe, mehr) { return PebsFelder.feld(name, label, { text: {} }, hilfe, mehr); }
+  static langtext(name, label, hilfe) { return PebsFelder.feld(name, label, { text: { multiline: true } }, hilfe); }
+  static texte(name, label, hilfe) { return PebsFelder.feld(name, label, { text: { multiple: true } }, hilfe); }
+  static zahl(name, label, min, max, einheit, hilfe, step = 1) {
+    return PebsFelder.feld(name, label, { number: { min, max, step, mode: "box", ...(einheit ? { unit_of_measurement: einheit } : {}) } }, hilfe);
+  }
+  static schalter(name, label, hilfe) { return PebsFelder.feld(name, label, { boolean: {} }, hilfe); }
+  static symbol(name, label) { return PebsFelder.feld(name, label, { icon: {} }); }
+  static entitaet(name, label, domain, hilfe, mehr) {
+    return PebsFelder.feld(name, label, { entity: domain ? { filter: { domain } } : {} }, hilfe, mehr);
+  }
+  static wahl(name, label, werte, hilfe, mehr = {}) {
+    return PebsFelder.feld(name, label, { select: { mode: "dropdown", options: werte.map(([value, text]) => ({ value: String(value), label: text })), ...mehr } }, hilfe);
+  }
+  static liste(name, label, titel, zweite, felder, hilfe) {
+    const fields = Object.fromEntries(felder.map((f) => [f.name, { label: f.label, selector: f.selector, ...(f.required ? { required: true } : {}) }]));
+    return PebsFelder.feld(name, label, { object: { multiple: true, label_field: titel, ...(zweite ? { description_field: zweite } : {}), fields } }, hilfe);
+  }
+  // Aufklappbare Gruppe; mit name liegen die Werte darin unter diesem Namen, sonst direkt in der Karte
+  static gruppe(name, title, icon, schema, offen = false) {
+    return { name: name || title, type: "expandable", title, icon, expanded: offen, schema, ...(name ? {} : { flatten: true }) };
+  }
+  static form(schema) {
+    return { schema, computeLabel: (s) => s.label || s.title || s.name, computeHelper: (s) => s.hilfe || "" };
+  }
+  // Geleerte Felder kommen als undefined – sie sollen den Standard der Karte nicht überschreiben
+  static sauber(c) { return Object.fromEntries(Object.entries(c || {}).filter(([, w]) => w !== undefined && w !== null)); }
+  static element(schema) {
+    if (!customElements.get("pebs-felder-editor")) customElements.define("pebs-felder-editor", class extends HTMLElement {
+      set hass(h) { this._h = h; if (this._f) this._f.hass = h; }
+      setConfig(c) {
+        this._c = c;
+        if (!this._f) {
+          const f = (this._f = document.createElement("ha-form"));
+          Object.assign(f, this.felder);
+          f.addEventListener("value-changed", (ev) => {
+            ev.stopPropagation();
+            this._c = { ...this._c, ...ev.detail.value };
+            for (const k of Object.keys(this._c)) if (this._c[k] === undefined) delete this._c[k];
+            f.data = this._c;
+            this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._c }, bubbles: true, composed: true }));
+          });
+          this.appendChild(f);
+        }
+        this._f.hass = this._h;
+        this._f.data = c;
+      }
+    });
+    const e = document.createElement("pebs-felder-editor");
+    e.felder = PebsFelder.form(schema);
+    return e;
+  }
+}
+// ------------------------------------------------------------------ Ende „Felder im Karten-Editor“
+
 class DawarichKarte extends HTMLElement {
+  static getConfigForm() {
+    const F = PebsFelder;
+    return F.form([
+      F.text("titel", "Überschrift"),
+      F.wahl("zeitraum", "Ansicht beim Öffnen", [["heute", "Heute (Tagesansicht)"], ["24h", "Letzte 24 Stunden"]]),
+      F.zahl("hoehe", "Höhe der Karte", 150, 1200, "px", "", 10),
+      F.schalter("ohne_liste", "Stationen ausblenden"),
+      F.schalter("ohne_diagramm", "Diagramm je Stunde ausblenden"),
+      F.entitaet("entity", "Anderes Handy als in der Integration", "device_tracker", "Leer = der Tracker aus der Integration."),
+      F.zahl("aktualisieren", "Neu laden alle", 60, 3600, "s", "Leer = 300 Sekunden.", 10),
+      F.text("farbe", "Farbe des Wegs", "Farbwert wie #1e88e5. Leer = Blau."),
+      F.text("ha_farbe", "Farbe für Punkte aus Home Assistant", "Farbwert wie #9e9e9e. Leer = Grau."),
+    ]);
+  }
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -1321,8 +1398,10 @@ class DawarichKarte extends HTMLElement {
         liste: true,
         aktualisieren: 300,
       },
-      config
+      PebsFelder.sauber(config)
     );
+    if (cfg.ohne_liste === true) cfg.liste = false;
+    if (cfg.ohne_diagramm === true) cfg.diagramm = false;
     if (cfg.dienst && !String(cfg.dienst).includes(".")) throw new Error("dienst muss die Form domain.dienst haben");
     const neu = !this._config;
     this._config = cfg;
@@ -1897,6 +1976,7 @@ class DawarichKarte extends HTMLElement {
 
   _hilfeAllgemein() {
     return this._hilfe("allgemein", "Wichtig zu wissen", [
+      "<b>Einstellungen in Feldern (neu in 1.9):</b> Höhe, Startansicht, Stationen, Diagramm und Farben änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
       "<b>Fragezeichen und Zahnrad (neu in 1.8):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; bei dieser Karte sind das die Schalter „Im Menü mitzählen“. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
       "<b>Auf- und Zuklappen (neu in 1.8):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite. Ist sie offen, steht an ihrem Ende die Zeile „Zuklappen“; ein Tipp auf die offene Überschrift schließt sie ebenfalls. Neu in 1.8.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.",
       "Die Karte zeigt den Weg, den <b>Dawarich</b> gespeichert hat. Die Positionen kommen vom Handy über Home Assistant: Die Dawarich-Integration schickt jede neue Position weiter.",
